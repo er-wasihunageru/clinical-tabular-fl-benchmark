@@ -66,3 +66,14 @@ All raw datasets are verified by MD5 checksum. Categorical vocabularies are fixe
 * **Scaling & Skew Sweeps:** $K \in \{5, 10, 20\}$, $f = 0.5$ partial participation, and $\alpha \in \{0.1, 0.5, 1.0\}$ with 95% CIs on both `diabetes_130` and `cdc_diabetes`.
 * **FedXGBoost IID Sanity Check:** Unit test verifying horizontal `FedXGBoost` closely tracks centralized `XGBoost` on an IID partition.
 * **Automated Numbers Pipeline:** All manuscript numbers generated into `paper_ijcnn2027/numbers.tex` from `results_v2/paper_numbers.json` and audited by `test_fedbench.py`.
+
+## 7. Round-3 Sensitivity & Audit Addendum (14 December 2026)
+
+Specified prior to executing Tasks T7--T12 in response to third-round audit findings:
+
+* **T7 (Single-Cohort Paired P5 Redesign):** Evaluate repeat-patient leakage strictly on the single non-deduplicated UCI Diabetes 130-US cohort ($N = 99{,}343$, $11.389\%$ positive), excluding all $13{,}998$ development-partition patients so tuning remains strictly patient-disjoint. Compare patient-grouped 5-fold CV (`StratifiedGroupKFold` by `patient_nbr`, grouped clients & inner val; $0.0\%$ patient overlap) against record-level 5-fold CV (`StratifiedKFold`; repeat patients across train/test) across $J = 25$ splits (`seeds = 42, 52, 62, 72, 82`). Report per-model $\Delta\text{ROC-AUC}$, $\Delta\text{PR-AUC}$, and $\Delta\text{MCC}$ with Nadeau--Bengio 95% CIs, Holm-adjusted $p$-values, and exact patient overlap.
+* **T8 (Selected-Loss Audit & Matched-Loss Contrasts):** Export the manifest-verified selected-loss table across all 7 datasets $\times$ 14 models and run matched-loss (`bce` and `wbce`) paired contrasts for every mismatched neural anchor and `SCAFFOLD` vs. `FedAvg-SGD` pair on Heart ($J = 50$), Stroke ($J = 50$), and CDC BRFSS ($J = 25$).
+* **T9 (Pitfall Nadeau--Bengio CIs & Table IV Alignment):** Report Nadeau--Bengio corrected 95% CIs alongside split-level bootstrap CIs for pitfall mean inflation, include Stroke MCC rows in Table IV, and report P1 strictly as a magnitude estimate rather than a null-hypothesis significance test.
+* **T10 (P1 Scaling Against Minority-Class Count $n_{\text{pos}}$):** Fit log-log power-law slopes with 95% bootstrap CIs for P1 $\Delta\text{MCC}$ against both $n_{\text{test}}$ and minority-class count $n_{\text{pos}}$ across all four primary cohorts and subsamples.
+* **T11 (Focal-Loss Dev-Partition Tuning):** Tune focal `focal_gamma` and `lr` on the 20% development partition of Stroke and Diabetes 130-US (24-trial budget), rerun $J = 25$ splits, and log prediction-dispersion collapse diagnostics (`PredStd`, `FracPosPred`).
+* **T12 (Anchor Boundary-Optima Audit & 1-Step Dev Extension):** Export per-dataset boundary-optima counts and extend `CentralizedMLP-Parity` and `FedAvg` grids one step (`lr = 0.1`, `weight_decay = 0.03`) strictly on the 20% development partition of Diabetes 130-US, Stroke, and Heart to quantify plateau behavior.
