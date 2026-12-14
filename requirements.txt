@@ -1,0 +1,10 @@
+# Python 3.15.2 (Windows AMD64)
+numpy==2.5.5
+scipy==1.18.1
+pandas==3.1.2
+scikit-learn==1.9.1
+xgboost==3.4.1
+torch==2.14.1+cu130
+tabpfn==10.3.0
+matplotlib==3.11.2
+pytest==9.2.0

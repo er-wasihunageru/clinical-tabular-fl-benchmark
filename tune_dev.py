@@ -396,6 +396,114 @@ def tune_dataset(key: str, data_dir: str, out_dir: str,
     return best_params, full_df
 
 
+
+FOCAL_MODELS = ("CentralizedMLP-Parity", "FedAvg", "FedProx")
+
+
+def focal_search_grid(mu_val: Optional[float] = None) -> List[Dict[str, object]]:
+    """Equal 24-trial dev-partition search grid for focal loss: 3 gammas x 4 lrs x 2 weight decays."""
+    grid = []
+    for gamma in (0.5, 1.0, 2.0):
+        for lr in (2e-4, 1e-3, 5e-3, 2e-2):
+            for wd in (0.0, 1e-3):
+                p: Dict[str, object] = dict(loss="focal", focal_gamma=float(gamma), lr=float(lr), weight_decay=float(wd))
+                if mu_val is not None:
+                    p["fedprox_mu"] = float(mu_val)
+                grid.append(p)
+    assert len(grid) == TRIAL_BUDGET == 24
+    return grid
+
+
+def tune_focal_dataset(key: str, data_dir: str, out_dir: str,
+                       base_cfg: Optional[fb.Config] = None,
+                       dev_seeds: Tuple[int, ...] = DEV_SEEDS,
+                       models: Optional[List[str]] = None,
+                       alpha: Optional[float] = 0.5,
+                       verbose: bool = True,
+                       ds_override: Optional[fb.RawDataset] = None,
+                       dev_frac: float = 0.20,
+                       out_subdir: str = "tuning_focal") -> Tuple[Dict[str, Dict[str, object]], pd.DataFrame]:
+    """Task T11 (N2): 24-trial focal-loss tuning (gamma, lr, wd) strictly on the 20% dev partition."""
+    assert_disjoint_dev_seeds(dev_seeds)
+    cfg = dataset_tuning_config(key, base_cfg or fb.Config())
+    dev = fb.resolve_device(cfg.device)
+    fb.configure_runtime(dev, cfg.deterministic)
+
+    ds_full = ds_override if ds_override is not None else fb.load_raw(key, data_dir)
+    ds_tune, _, dev_idx, eval_idx = fb.split_dev_eval(ds_full, dev_frac=dev_frac)
+    assert len(np.intersect1d(dev_idx, eval_idx)) == 0
+    part_meta = dict(
+        record_disjoint=True, dev_frac=float(dev_frac),
+        dev_n=int(len(dev_idx)), eval_n=int(len(eval_idx)),
+        dev_ids_sha256=fb._ids_hash(dev_idx), eval_ids_sha256=fb._ids_hash(eval_idx),
+    )
+
+    # Inherit tuned FedProx mu from main tuning if available
+    mu_inherited = 0.01
+    main_bp_path = os.path.join(out_dir, "tuning", f"best_params_{key}.json")
+    if os.path.exists(main_bp_path):
+        mu_inherited = float(json.loads(open(main_bp_path, encoding="utf-8").read())["best_params"].get("FedProx", {}).get("fedprox_mu", 0.01))
+
+    eff_alpha = None if (key == "heart_4site" and alpha == 0.5) else alpha
+    model_list = list(models) if models is not None else list(FOCAL_MODELS)
+    t_dir = os.path.join(out_dir, out_subdir)
+    ds_dir = os.path.join(t_dir, key)
+    os.makedirs(ds_dir, exist_ok=True)
+
+    contexts = None
+    all_dfs = []
+    best_params: Dict[str, Dict[str, object]] = {}
+
+    for mname in model_list:
+        trials = focal_search_grid(mu_val=(mu_inherited if mname == "FedProx" else None))
+        csv_path = os.path.join(ds_dir, f"trials_{mname}.csv")
+        if os.path.exists(csv_path):
+            mdf = pd.read_csv(csv_path)
+            if verbose:
+                print(f"  [tune_focal:{key}] {mname}: loaded cached {len(mdf)} rows", flush=True)
+        else:
+            if contexts is None:
+                contexts = _build_dev_contexts(ds_tune, cfg, dev_seeds, eff_alpha, dev)
+            rows = []
+            t0 = time.time()
+            for tid, params in enumerate(trials):
+                p_json = json.dumps(params, sort_keys=True)
+                for ctx in contexts:
+                    res = _eval_trial(mname, params, ctx, cfg)
+                    rows.append(dict(
+                        Dataset=key, Model=mname, TrialID=tid, ParamsJSON=p_json,
+                        DevSeed=ctx["seed"], Alpha=(np.nan if eff_alpha is None else float(eff_alpha)),
+                        RecordDisjoint=True, **res,
+                    ))
+            mdf = pd.DataFrame(rows)
+            mdf.to_csv(csv_path, index=False)
+            if verbose:
+                print(f"  [tune_focal:{key}] {mname}: 24 trials x {len(dev_seeds)} seeds done in {time.time() - t0:.1f}s", flush=True)
+
+        all_dfs.append(mdf)
+        agg = mdf.groupby(["TrialID", "ParamsJSON"], as_index=False).agg(
+            MeanValPR_AUC=("ValPR_AUC", "mean"),
+            MeanValROC_AUC=("ValROC_AUC", "mean"),
+            DivergedCount=("Diverged", "sum"),
+        )
+        valid = agg[(agg["DivergedCount"] == 0) & agg["MeanValPR_AUC"].notna()]
+        if valid.empty:
+            valid = agg[agg["MeanValPR_AUC"].notna()]
+        best_row = valid.sort_values(["MeanValPR_AUC", "MeanValROC_AUC", "TrialID"], ascending=[False, False, True]).iloc[0]
+        best_params[mname] = json.loads(best_row["ParamsJSON"])
+
+    full_df = pd.concat(all_dfs, ignore_index=True)
+    full_df.to_csv(os.path.join(t_dir, f"tuning_trials_{key}.csv"), index=False)
+    payload = dict(
+        dataset=key, task="T11_N2", dev_seeds=list(dev_seeds), eval_seeds_disjoint=list(EVAL_SEEDS),
+        partition=part_meta, trial_budget=TRIAL_BUDGET, alpha=(None if eff_alpha is None else float(eff_alpha)),
+        selection_metric="ValPR_AUC", best_params=best_params,
+    )
+    with open(os.path.join(t_dir, f"best_params_{key}.json"), "w", encoding="utf-8") as f:
+        json.dump(payload, f, indent=2, sort_keys=True)
+    return best_params, full_df
+
+
 def load_best_params(key: str, out_dir: str, out_subdir: str = "tuning") -> Dict[str, Dict[str, object]]:
     path = os.path.join(out_dir, out_subdir, f"best_params_{key}.json")
     with open(path, "r", encoding="utf-8") as f:

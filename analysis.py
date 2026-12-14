@@ -500,6 +500,7 @@ def _bootstrap_rank_and_mean(clean_piv: pd.DataFrame, comp_piv: pd.DataFrame,
     J, M = A.shape
     if J < 2 or M < 3:
         return dict(J=J, MeanInfl=np.nan, MeanInfl_lo=np.nan, MeanInfl_hi=np.nan,
+                    MeanInfl_NB_lo=np.nan, MeanInfl_NB_hi=np.nan, MeanInfl_NB_SE=np.nan, MeanInfl_NB_p=np.nan,
                     Spearman_rho=np.nan, Rho_lo=np.nan, Rho_hi=np.nan,
                     Kendall_tau=np.nan, Tau_lo=np.nan, Tau_hi=np.nan,
                     Top1_Clean="", Top1_Comp="", Top1_Changed=False, Boot_Top1_Flip_Rate=np.nan)
@@ -528,11 +529,18 @@ def _bootstrap_rank_and_mean(clean_piv: pd.DataFrame, comp_piv: pd.DataFrame,
         b_tau[b] = float(stats.kendalltau(ma, mb).statistic)
         b_flip[b] = float(int(np.argmax(ma)) != int(np.argmax(mb)))
 
+    # T9 (B5): Nadeau-Bengio corrected CI on the split-level across-model mean inflation
+    nb_mean = nadeau_bengio_stats((B - A).mean(axis=1), ratio=0.25)
+
     return dict(
         J=int(J),
         MeanInfl=mean_infl,
         MeanInfl_lo=float(np.nanpercentile(b_infl, 2.5)),
         MeanInfl_hi=float(np.nanpercentile(b_infl, 97.5)),
+        MeanInfl_NB_lo=float(nb_mean["CI95_low"]),
+        MeanInfl_NB_hi=float(nb_mean["CI95_high"]),
+        MeanInfl_NB_SE=float(nb_mean["SE_corr"]),
+        MeanInfl_NB_p=float(nb_mean["p_raw"]),
         Spearman_rho=rho,
         Rho_lo=float(np.nanpercentile(b_rho, 2.5)),
         Rho_hi=float(np.nanpercentile(b_rho, 97.5)),
@@ -687,6 +695,151 @@ def analyze_pitfalls(main_res: pd.DataFrame, out_dir: str, csv_dir: str) -> Tupl
 # =============================================================================
 # 8. Focal, LOSO & Realism Sweeps (with 95% CIs on BOTH large cohorts)
 # =============================================================================
+def analyze_p1_scaling_fit(main_res: pd.DataFrame, out_dir: str, ds_df: pd.DataFrame,
+                           csv_dir: str, n_boot: int = 2000, seed: int = 2026) -> Tuple[pd.DataFrame, pd.DataFrame]:
+    """Task T10 (B4): Combine P1 full-fold (Heart, Stroke) and subsampled (Diab130, BRFSS) Delta_MCC,
+    and fit log-log power laws against both n_test and minority-class count n_pos with bootstrap 95% CIs.
+    """
+    prev_map = ds_df.set_index("Dataset")["PositivePct"].to_dict()
+    split_rows = []
+
+    sc_path = os.path.join(csv_dir, "pitfall_p1_scaling_split_level.csv")
+    if os.path.exists(sc_path):
+        sc = pd.read_csv(sc_path)
+        # Collapse 1-row full-fold rounding differences (11198/11199 -> 11198; 40588/40589 -> 40589)
+        fixed_sub = {500, 1000, 5000, 20000}
+        def _norm_nt(row):
+            nt_i = int(round(float(row["n_test_sub"])))
+            if nt_i in fixed_sub:
+                return nt_i
+            return 11198 if row["Dataset"] == "diabetes_130" else (40589 if row["Dataset"] == "cdc_diabetes" else nt_i)
+        sc["n_test_bucket"] = sc.apply(_norm_nt, axis=1)
+        gcols = [c for c in ["Dataset", "n_test_bucket", "Seed", "Repetition", "Fold"] if c in sc.columns]
+        sc_agg = sc.groupby(gcols, as_index=False).agg(Delta_MCC=("Delta_MCC", "mean"), n_test_raw=("n_test_sub", "mean"))
+        for _, r in sc_agg.iterrows():
+            dk = str(r["Dataset"])
+            nt = float(r["n_test_raw"])
+            npos = nt * (float(prev_map[dk]) / 100.0)
+            split_rows.append(dict(
+                Dataset=dk, n_test_sub=int(r["n_test_bucket"]), n_test=nt, n_pos=npos,
+                SplitKey=f"{int(r.get('Seed',0))}_{int(r.get('Repetition',0))}_{int(r.get('Fold',0))}",
+                Delta_MCC=float(r["Delta_MCC"]),
+            ))
+
+    p1_res = collect_keys("pitfall_p1_thr_test", out_dir, ("results",))["results"]
+    for dk in ("heart_4site", "stroke"):
+        c_sub = main_res[(main_res["Dataset"] == dk) & (main_res["Model"].isin(PITFALL_MODELS))]
+        p_sub = p1_res[(p1_res["Dataset"] == dk) & (p1_res["Model"].isin(PITFALL_MODELS))]
+        if c_sub.empty or p_sub.empty:
+            continue
+        mg = p_sub.merge(c_sub, on=["Dataset", "Seed", "Repetition", "Fold", "Model"], suffixes=("_p", "_c"))
+        mg["Delta_MCC"] = mg["MCC_p"] - mg["MCC_c"]
+        if {"TP_c", "FN_c"}.issubset(mg.columns):
+            mg["n_pos_split"] = mg["TP_c"] + mg["FN_c"]
+        else:
+            mg["n_pos_split"] = mg["n_test_c"] * (float(prev_map[dk]) / 100.0)
+        sp = mg.groupby(["Seed", "Repetition", "Fold"], as_index=False).agg(
+            Delta_MCC=("Delta_MCC", "mean"),
+            n_test=("n_test_c", "mean"),
+            n_pos=("n_pos_split", "mean"),
+        )
+        nt_round = int(round(float(sp["n_test"].mean())))
+        for _, r in sp.iterrows():
+            split_rows.append(dict(
+                Dataset=dk, n_test_sub=nt_round, n_test=float(r["n_test"]), n_pos=float(r["n_pos"]),
+                SplitKey=f"{int(r['Seed'])}_{int(r['Repetition'])}_{int(r['Fold'])}",
+                Delta_MCC=float(r["Delta_MCC"]),
+            ))
+
+    sp_df = pd.DataFrame(split_rows)
+    if sp_df.empty:
+        return pd.DataFrame(), pd.DataFrame()
+
+    pts_rows = []
+    for (dk, nts), grp in sp_df.groupby(["Dataset", "n_test_sub"]):
+        vals = grp["Delta_MCC"].values.astype(float)
+        mu = float(np.mean(vals))
+        se = float(np.sqrt((1.0 / len(vals) + 0.25) * np.var(vals, ddof=1))) if len(vals) > 1 else 0.0
+        tc = float(stats.t.ppf(0.975, len(vals) - 1)) if len(vals) > 1 else np.nan
+        rng_p = np.random.default_rng(fb.stable_seed("p1pt", dk, int(nts)))
+        bm = [float(np.mean(vals[rng_p.integers(0, len(vals), size=len(vals))])) for _ in range(1000)]
+        pts_rows.append(dict(
+            Dataset=dk, n_test_sub=int(nts), J=int(len(vals)),
+            n_test_mean=float(grp["n_test"].mean()),
+            n_pos_mean=float(grp["n_pos"].mean()),
+            Delta_MCC_mean=mu,
+            Boot_CI95_low=float(np.percentile(bm, 2.5)),
+            Boot_CI95_high=float(np.percentile(bm, 97.5)),
+            NB_CI95_low=mu - tc * se,
+            NB_CI95_high=mu + tc * se,
+        ))
+    pts_df = pd.DataFrame(pts_rows).sort_values(["Dataset", "n_test_mean"]).reset_index(drop=True)
+    pts_df.to_csv(os.path.join(csv_dir, "pitfall_p1_scaling_points.csv"), index=False)
+
+    def _fit_ols(x_arr: np.ndarray, y_arr: np.ndarray) -> Tuple[float, float, float]:
+        m = (x_arr > 0) & (y_arr > 0) & np.isfinite(x_arr) & np.isfinite(y_arr)
+        lx, ly = np.log(x_arr[m]), np.log(y_arr[m])
+        if len(lx) < 2:
+            return np.nan, np.nan, np.nan
+        b, a = np.polyfit(lx, ly, 1)
+        yhat = a + b * lx
+        ss_res = float(np.sum((ly - yhat) ** 2))
+        ss_tot = float(np.sum((ly - ly.mean()) ** 2))
+        r2 = 1.0 - ss_res / ss_tot if ss_tot > 0 else np.nan
+        return float(b), float(a), float(r2)
+
+    specs = [
+        ("diabetes_130", ["diabetes_130"], "n_test_mean"),
+        ("cdc_diabetes", ["cdc_diabetes"], "n_test_mean"),
+        ("pooled_4cohorts_ntest", ["heart_4site", "stroke", "diabetes_130", "cdc_diabetes"], "n_test_mean"),
+        ("pooled_4cohorts_npos", ["heart_4site", "stroke", "diabetes_130", "cdc_diabetes"], "n_pos_mean"),
+    ]
+    fit_rows = []
+    rng = np.random.default_rng(seed)
+    for spec_name, ds_list, xcol in specs:
+        sub_pts = pts_df[pts_df["Dataset"].isin(ds_list)].copy()
+        slope, intercept, r2 = _fit_ols(sub_pts[xcol].values, sub_pts["Delta_MCC_mean"].values)
+
+        ds_split_mats = {}
+        for dk in ds_list:
+            dsub = sp_df[sp_df["Dataset"] == dk]
+            piv = dsub.pivot_table(index="SplitKey", columns="n_test_sub", values="Delta_MCC", aggfunc="first").dropna()
+            if not piv.empty:
+                x_lookup = pts_df[pts_df["Dataset"] == dk].set_index("n_test_sub")[xcol].to_dict()
+                ds_split_mats[dk] = (piv.values, np.array([x_lookup[c] for c in piv.columns], dtype=float))
+
+        b_slopes, b_r2s = [], []
+        for _ in range(n_boot):
+            xs_b, ys_b = [], []
+            for dk, (mat, xvec) in ds_split_mats.items():
+                idx = rng.integers(0, mat.shape[0], size=mat.shape[0])
+                ys_b.append(mat[idx].mean(axis=0))
+                xs_b.append(xvec)
+            xb = np.concatenate(xs_b)
+            yb = np.concatenate(ys_b)
+            sb, _, r2b = _fit_ols(xb, yb)
+            if np.isfinite(sb):
+                b_slopes.append(sb)
+                b_r2s.append(r2b)
+
+        fit_rows.append(dict(
+            Spec=spec_name,
+            XVar=xcol.replace("_mean", ""),
+            N_Points=int(len(sub_pts)),
+            Slope=slope,
+            Slope_CI95_low=float(np.percentile(b_slopes, 2.5)) if b_slopes else np.nan,
+            Slope_CI95_high=float(np.percentile(b_slopes, 97.5)) if b_slopes else np.nan,
+            Intercept=intercept,
+            R2=r2,
+            R2_CI95_low=float(np.percentile(b_r2s, 2.5)) if b_r2s else np.nan,
+            R2_CI95_high=float(np.percentile(b_r2s, 97.5)) if b_r2s else np.nan,
+        ))
+
+    fit_df = pd.DataFrame(fit_rows)
+    fit_df.to_csv(os.path.join(csv_dir, "pitfall_p1_scaling_fit.csv"), index=False)
+    return pts_df, fit_df
+
+
 def analyze_exploratory(main_res: pd.DataFrame, out_dir: str, csv_dir: str) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     # 1. Focal loss vs matched cal_wbce (and cal_bce) on identical 25 splits
     foc_df = collect_keys("loss_focal", out_dir, ("results",))["results"]
@@ -771,11 +924,13 @@ def analyze_exploratory(main_res: pd.DataFrame, out_dir: str, csv_dir: str) -> T
 # =============================================================================
 def build_figures(main_sum: pd.DataFrame, rank_df: pd.DataFrame, p1_sc_sum: pd.DataFrame,
                   cal_sum: pd.DataFrame, heart_per_site: pd.DataFrame, real_sum: pd.DataFrame,
-                  fig_dir: str) -> None:
+                  fig_dir: str, p1_pts: Optional[pd.DataFrame] = None,
+                  p1_fit: Optional[pd.DataFrame] = None,
+                  rgap_df: Optional[pd.DataFrame] = None) -> None:
     os.makedirs(fig_dir, exist_ok=True)
 
-    # Fig 1: (a) Pitfall MCC inflation + Clean-Null across datasets; (b) P1 scaling vs n_test
-    fig, axes = plt.subplots(1, 2, figsize=(7.1, 2.55))
+    # Fig 1 (Paper Fig 3): (a) Pitfall MCC inflation + Clean-Null (no legend overlap); (b) P1 scaling vs minority count n_pos
+    fig, axes = plt.subplots(1, 2, figsize=(7.1, 2.65))
     ax = axes[0]
     order_tags = ["clean_null", "pitfall_p1_thr_test", "pitfall_p2_prep_all",
                   "pitfall_p3_prep_trainval", "pitfall_p4_round_test", "pitfall_p_all_leaky", "pitfall_p6_tune_eval"]
@@ -799,35 +954,58 @@ def build_figures(main_sum: pd.DataFrame, rank_df: pd.DataFrame, p1_sc_sum: pd.D
         ax.bar(x + (i - 1.5) * w, ys, width=w, label=dlbl, color=col, alpha=0.88,
                yerr=[elo, ehi], capsize=1.5, error_kw=dict(lw=0.7))
     ax.axhline(0.0, color="black", lw=0.6)
+    ax.set_ylim(-0.008, 0.098)
     ax.set_xticks(x)
     ax.set_xticklabels(short_lbls, rotation=24, ha="right")
     ax.set_ylabel(r"Mean $\Delta$MCC (vs. Clean)")
     ax.set_title("(a) Pitfall MCC Inflation vs. Clean-Null (95% Boot CI)")
-    ax.legend(frameon=False, ncol=2, loc="upper left", fontsize=6.5)
+    ax.legend(frameon=False, ncol=2, loc="upper center", bbox_to_anchor=(0.5, 0.99),
+              fontsize=6.3, columnspacing=1.0, handletextpad=0.4)
     ax.grid(axis="y", ls=":", alpha=0.45)
 
     ax2 = axes[1]
-    if not p1_sc_sum.empty:
-        for dk, dlbl, col, mk in [("diabetes_130", "Diabetes-130 (8.98% pos)", "#2ca02c", "o"),
-                                  ("cdc_diabetes", "CDC BRFSS (13.93% pos)", "#9467bd", "s")]:
-            s = p1_sc_sum[p1_sc_sum["Dataset"] == dk].sort_values("n_test_sub")
+    if p1_pts is not None and not p1_pts.empty:
+        for dk, dlbl, col, mk in [("diabetes_130", "Diabetes-130 (8.98%)", "#2ca02c", "o"),
+                                  ("cdc_diabetes", "CDC BRFSS (13.93%)", "#9467bd", "s")]:
+            s = p1_pts[p1_pts["Dataset"] == dk].sort_values("n_pos_mean")
             if not s.empty:
-                xv = s["n_test_sub"].values
+                xv = s["n_pos_mean"].values
                 yv = s["Delta_MCC_mean"].values
-                yerr = (s["Delta_MCC_ci95_high"].values - s["Delta_MCC_ci95_low"].values) / 2.0
-                ax2.errorbar(xv, yv, yerr=yerr, marker=mk, lw=1.3, ms=4, capsize=2, color=col, label=dlbl)
-    ax2.set_xscale("log")
-    ax2.set_xlabel(r"Outer Test Fold Size $n_{\mathrm{test}}$ (log scale)")
-    ax2.set_ylabel(r"P1 Oracle $\Delta$MCC")
-    ax2.set_title(r"(b) P1 Threshold Optimism Scaling vs. $n_{\mathrm{test}}$")
-    ax2.legend(frameon=False, loc="upper right", fontsize=6.8)
-    ax2.grid(True, ls=":", alpha=0.45)
+                elo = np.maximum(0.0, yv - s["Boot_CI95_low"].values)
+                ehi = np.maximum(0.0, s["Boot_CI95_high"].values - yv)
+                ax2.errorbar(xv, yv, yerr=[elo, ehi], marker=mk, lw=1.3, ms=3.8, capsize=2, color=col, label=dlbl)
+        for dk, dlbl, col, mk in [("heart_4site", "Heart (4-Site, full)", "#1f77b4", "^"),
+                                  ("stroke", "Stroke (full, 4.87%)", "#d62728", "D")]:
+            s = p1_pts[p1_pts["Dataset"] == dk]
+            if not s.empty:
+                xv = s["n_pos_mean"].values
+                yv = s["Delta_MCC_mean"].values
+                elo = np.maximum(0.0, yv - s["Boot_CI95_low"].values)
+                ehi = np.maximum(0.0, s["Boot_CI95_high"].values - yv)
+                ax2.errorbar(xv, yv, yerr=[elo, ehi], fmt=mk, ms=5.0, capsize=2.2, color=col, label=dlbl, zorder=5)
+        if p1_fit is not None and not p1_fit.empty:
+            fsub = p1_fit[p1_fit["Spec"] == "pooled_4cohorts_npos"]
+            if not fsub.empty:
+                sl = float(fsub["Slope"].iloc[0])
+                ic = float(fsub["Intercept"].iloc[0])
+                r2 = float(fsub["R2"].iloc[0])
+                xgrid = np.logspace(np.log10(p1_pts["n_pos_mean"].min() * 0.85),
+                                    np.log10(p1_pts["n_pos_mean"].max() * 1.15), 80)
+                ygrid = np.exp(ic) * (xgrid ** sl)
+                ax2.plot(xgrid, ygrid, color="black", ls="--", lw=0.95, alpha=0.8,
+                         label=rf"Fit $\propto n_{{\mathrm{{pos}}}}^{{{sl:.2f}}}$ ($R^2{{=}}{r2:.2f}$)")
+        ax2.set_xscale("log")
+        ax2.set_xlabel(r"Minority-Class Test Count $n_{\mathrm{pos}}$ (log scale)")
+        ax2.set_ylabel(r"P1 Oracle $\Delta$MCC")
+        ax2.set_title(r"(b) P1 Threshold Optimism vs. $n_{\mathrm{pos}}$")
+        ax2.legend(frameon=False, loc="upper right", fontsize=6.0)
+        ax2.grid(True, ls=":", alpha=0.45)
     fig.tight_layout()
     fig.savefig(os.path.join(fig_dir, "fig1_pitfall_ablation.pdf"), bbox_inches="tight")
     fig.savefig(os.path.join(fig_dir, "fig1_pitfall_ablation.png"), bbox_inches="tight")
     plt.close(fig)
 
-    # Fig 2: Main Benchmark PR-AUC Forest Plot (4 primary datasets)
+    # Fig 2 (Paper Fig 1): Main Benchmark PR-AUC Forest Plot (4 primary datasets)
     fig, axes = plt.subplots(1, 4, figsize=(7.1, 3.1), sharey=True)
     m_order = [
         ("CentralizedMLP-Parity", "C-MLP (Parity)"), ("LogisticRegression-Parity", "LR (Parity)"),
@@ -860,11 +1038,12 @@ def build_figures(main_sum: pd.DataFrame, rank_df: pd.DataFrame, p1_sc_sum: pd.D
     fig.savefig(os.path.join(fig_dir, "fig2_main_benchmark_prauc.png"), bbox_inches="tight")
     plt.close(fig)
 
-    # Fig 3: Unconfounded Calibration Arms (WBCE raw vs BCE raw vs WBCE+Platt ECE on Diabetes-130 & CDC BRFSS)
+    # Fig 3 (Repository): Unconfounded Calibration Arms (including SCAFFOLD per N1)
     if not cal_sum.empty:
-        fig, axes = plt.subplots(1, 2, figsize=(7.1, 2.45), sharey=True)
+        fig, axes = plt.subplots(1, 2, figsize=(7.1, 2.5), sharey=True)
         cal_models = [("CentralizedMLP-Parity", "C-MLP"), ("FedAvg", "FedAvg"), ("FedProx", "FedProx"),
-                      ("LogisticRegression-Parity", "LR"), ("XGBoost-Parity", "XGB"), ("FedXGBoost", "FedXGB")]
+                      ("SCAFFOLD", "SCAFF"), ("LogisticRegression-Parity", "LR"),
+                      ("XGBoost-Parity", "XGB"), ("FedXGBoost", "FedXGB")]
         xm = np.arange(len(cal_models))
         bw = 0.25
         for ax, (dk, title) in zip(axes, [("diabetes_130", "(a) UCI Diabetes 130-US"), ("cdc_diabetes", "(b) CDC BRFSS Diabetes")]):
@@ -877,18 +1056,18 @@ def build_figures(main_sum: pd.DataFrame, rank_df: pd.DataFrame, p1_sc_sum: pd.D
             ax.bar(xm, y_br, width=bw, label="Unweighted (Raw)", color="#1f77b4", alpha=0.88)
             ax.bar(xm + bw, y_wp, width=bw, label="Weighted + Platt", color="#2ca02c", alpha=0.88)
             ax.set_xticks(xm)
-            ax.set_xticklabels([lbl for _, lbl in cal_models], fontsize=7.5)
+            ax.set_xticklabels([lbl for _, lbl in cal_models], fontsize=7.0)
             ax.set_title(title)
             ax.grid(axis="y", ls=":", alpha=0.45)
         axes[0].set_ylabel("Expected Calibration Error (ECE)")
-        axes[0].legend(frameon=False, loc="upper right", fontsize=7.0)
+        axes[0].legend(frameon=False, loc="upper right", fontsize=6.8)
         fig.tight_layout()
         fig.savefig(os.path.join(fig_dir, "fig3_calibration_reliability.pdf"), bbox_inches="tight")
         fig.savefig(os.path.join(fig_dir, "fig3_calibration_reliability.png"), bbox_inches="tight")
         plt.close(fig)
 
-    # Fig 4: (a) 4-site Heart site-specific LocalOnly vs FedAvg vs C-MLP; (b) Scaling & skew sweep on Diabetes-130 & BRFSS
-    fig, axes = plt.subplots(1, 2, figsize=(7.1, 2.55))
+    # Fig 4 (Paper Fig 2): (a) 4-site Heart site-specific; (b) Scaling & skew sweep WITH NB 95% CIs & clean labels
+    fig, axes = plt.subplots(1, 2, figsize=(7.1, 2.65))
     ax = axes[0]
     if not heart_per_site.empty:
         sites = ["cleveland", "hungarian", "switzerland", "va"]
@@ -903,36 +1082,48 @@ def build_figures(main_sum: pd.DataFrame, rank_df: pd.DataFrame, p1_sc_sum: pd.D
                    if s in sub.index else 0.0 for s in sites]
             ax.bar(xs + (j - 1) * bw, ys, width=bw, yerr=err, capsize=1.5, label=lbl, color=col, alpha=0.88)
         ax.set_xticks(xs)
-        ax.set_xticklabels(["Cleveland", "Hungarian", "Switzerland", "VA"], fontsize=7.5)
+        ax.set_xticklabels(["Cleveland\n(n=48)", "Hungarian\n(n=47)", "Switzerland\n(n=20)", "VA\n(n=32)"], fontsize=6.8)
         ax.set_ylim(0.55, 1.02)
         ax.set_ylabel("Site-Specific Test PR-AUC")
         ax.set_title("(a) Natural 4-Site Heart: Site-Specific Test")
-        ax.legend(frameon=False, loc="lower right", fontsize=6.6)
+        ax.legend(frameon=False, loc="lower right", fontsize=6.5)
         ax.grid(axis="y", ls=":", alpha=0.45)
 
     ax2 = axes[1]
     sweeps = ["K=5, f=1.0, a=1.0", "K=5, f=1.0, a=0.5", "K=10, f=1.0, a=0.5",
               "K=10, f=0.5, a=0.5", "K=20, f=1.0, a=0.5", "K=5, f=1.0, a=0.1"]
-    sw_short = ["K5,a1", "K5,a.5", "K10", "K10,.5p", "K20", "K5,a.1"]
-    xsw = np.arange(len(sweeps))
-    for dk, dlbl, col, mk in [("diabetes_130", "Diab-130: C-MLP - FedAvg", "#2ca02c", "o"),
-                              ("cdc_diabetes", "BRFSS: C-MLP - FedAvg", "#9467bd", "s")]:
-        sub_c = real_sum[(real_sum["Dataset"] == dk) & (real_sum["Model"] == "CentralizedMLP-Parity")].set_index("SweepLabel")
-        sub_f = real_sum[(real_sum["Dataset"] == dk) & (real_sum["Model"] == "FedAvg")].set_index("SweepLabel")
-        gaps = []
-        for sw in sweeps:
-            if sw in sub_c.index and sw in sub_f.index:
-                gaps.append(float(sub_c.loc[sw, "PR_AUC_mean"] - sub_f.loc[sw, "PR_AUC_mean"]))
-            else:
-                gaps.append(np.nan)
-        ax2.plot(xsw, gaps, marker=mk, lw=1.4, ms=4, color=col, label=dlbl)
+    sw_clean = [r"$K{=}5$" + "\n" + r"$\alpha{=}1.0$", r"$K{=}5$" + "\n" + r"$\alpha{=}0.5$",
+                r"$K{=}10$" + "\n" + r"$\alpha{=}0.5$", r"$K{=}10$" + "\n" + r"$f{=}0.5$",
+                r"$K{=}20$" + "\n" + r"$\alpha{=}0.5$", r"$K{=}5$" + "\n" + r"$\alpha{=}0.1$"]
+    xsw = np.arange(len(sweeps), dtype=float)
+    for dk, dlbl, col, mk, dx in [("diabetes_130", "Diab-130: C-MLP $-$ FedAvg", "#2ca02c", "o", -0.09),
+                                  ("cdc_diabetes", "BRFSS: C-MLP $-$ FedAvg", "#9467bd", "s", +0.09)]:
+        if rgap_df is not None and not rgap_df.empty:
+            sg = rgap_df[(rgap_df["Dataset"] == dk) & (rgap_df["Metric"] == "PR_AUC")].set_index("SweepLabel")
+            gaps, elo, ehi = [], [], []
+            for sw in sweeps:
+                if sw in sg.index:
+                    v = float(sg.loc[sw, "MeanDiff"])
+                    gaps.append(v)
+                    elo.append(max(0.0, v - float(sg.loc[sw, "CI95_low"])))
+                    ehi.append(max(0.0, float(sg.loc[sw, "CI95_high"]) - v))
+                else:
+                    gaps.append(np.nan); elo.append(0.0); ehi.append(0.0)
+            ax2.errorbar(xsw + dx, gaps, yerr=[elo, ehi], marker=mk, lw=1.3, ms=3.8, capsize=2.0,
+                         color=col, label=dlbl)
+        else:
+            sub_c = real_sum[(real_sum["Dataset"] == dk) & (real_sum["Model"] == "CentralizedMLP-Parity")].set_index("SweepLabel")
+            sub_f = real_sum[(real_sum["Dataset"] == dk) & (real_sum["Model"] == "FedAvg")].set_index("SweepLabel")
+            gaps = [float(sub_c.loc[sw, "PR_AUC_mean"] - sub_f.loc[sw, "PR_AUC_mean"])
+                    if (sw in sub_c.index and sw in sub_f.index) else np.nan for sw in sweeps]
+            ax2.plot(xsw + dx, gaps, marker=mk, lw=1.4, ms=4, color=col, label=dlbl)
     ax2.axhline(0.02, color="#d62728", ls="--", lw=1.0, label=r"Margin $\Delta_{\mathrm{PR}}=0.02$")
     ax2.axhline(0.0, color="black", lw=0.5)
     ax2.set_xticks(xsw)
-    ax2.set_xticklabels(sw_short, rotation=22, ha="right", fontsize=7.2)
+    ax2.set_xticklabels(sw_clean, fontsize=6.6)
     ax2.set_ylabel(r"PR-AUC Gap (C-MLP $-$ FedAvg)")
-    ax2.set_title(r"(b) Scaling & Skew Gap vs. $\pm 0.02$ Margin")
-    ax2.legend(frameon=False, loc="upper left", fontsize=6.5)
+    ax2.set_title(r"(b) Scaling & Skew Gap (95% NB CI)")
+    ax2.legend(frameon=False, loc="upper left", fontsize=6.2)
     ax2.grid(True, ls=":", alpha=0.45)
 
     fig.tight_layout()
@@ -941,9 +1132,6 @@ def build_figures(main_sum: pd.DataFrame, rank_df: pd.DataFrame, p1_sc_sum: pd.D
     plt.close(fig)
 
 
-# =============================================================================
-# 10. Automated paper_numbers.json & LaTeX numbers.tex macros (Task T5 / P0-10)
-# =============================================================================
 def _tex_safe_key(name: str) -> str:
     """Convert arbitrary token to ASCII-letters-only LaTeX macro suffix."""
     repl = {"0": "Zero", "1": "One", "2": "Two", "3": "Three", "4": "Four",
@@ -953,26 +1141,44 @@ def _tex_safe_key(name: str) -> str:
     return "".join(p[0].upper() + p[1:] for p in parts if p)
 
 
+def _fmt_int_tex(val: int) -> str:
+    """Format integers with math-safe {,} thousands separator (renders identically in text and math mode)."""
+    return f"{int(val):,}".replace(",", "{,}")
+
+
+def _fmt_p(p: float) -> str:
+    if not np.isfinite(p):
+        return "---"
+    return f"{p:.3f}" if p >= 0.001 else "$<0.001$"
+
+
 def export_numbers_and_macros(ds_df: pd.DataFrame, main_sum: pd.DataFrame, stats_df: pd.DataFrame,
                               power_df: pd.DataFrame, cal_sum: pd.DataFrame, site_paired: pd.DataFrame,
                               rank_df: pd.DataFrame, p5_sum: pd.DataFrame, nc_df: pd.DataFrame,
-                              out_dir: str, paper_dir: Optional[str]) -> Dict[str, str]:
+                              out_dir: str, paper_dir: Optional[str],
+                              expl_df: Optional[pd.DataFrame] = None,
+                              heart_per_site: Optional[pd.DataFrame] = None,
+                              loso_sum: Optional[pd.DataFrame] = None,
+                              rgap_df: Optional[pd.DataFrame] = None,
+                              p1_pts: Optional[pd.DataFrame] = None,
+                              p1_fit: Optional[pd.DataFrame] = None) -> Dict[str, str]:
     macros: Dict[str, str] = {}
     used: Dict[str, str] = {}
+    csv_dir = os.path.join(out_dir, "csv")
 
     def put(mname: str, val_str: str, key_alias: Optional[str] = None):
         macros[mname] = val_str
         used[key_alias or mname] = val_str
 
-    # 1. Dataset sizes
+    # 1. Dataset sizes (math-safe {,} separators)
     for _, r in ds_df.iterrows():
         dk = _tex_safe_key(r["Dataset"])
-        put(f"numN{dk}", f"{int(r['FinalRecords']):,}")
-        put(f"numNDev{dk}", f"{int(r['DevRecords']):,}")
-        put(f"numNEval{dk}", f"{int(r['EvalRecords']):,}")
+        put(f"numN{dk}", _fmt_int_tex(int(r["FinalRecords"])))
+        put(f"numNDev{dk}", _fmt_int_tex(int(r["DevRecords"])))
+        put(f"numNEval{dk}", _fmt_int_tex(int(r["EvalRecords"])))
         put(f"numPrev{dk}", f"{r['PositivePct']:.2f}\\%")
 
-    # 2. Power / CI half-widths & MDEs
+    # 2. Power / CI half-widths & MDEs (all 7 datasets)
     for _, r in power_df.iterrows():
         dk = _tex_safe_key(r["Dataset"])
         mk = _tex_safe_key(r["Metric"])
@@ -997,46 +1203,129 @@ def export_numbers_and_macros(ds_df: pd.DataFrame, main_sum: pd.DataFrame, stats
                         ci_s = f"{r[f'{met}_mean']:.3f} [{r[f'{met}_ci95_low']:.3f},{r[f'{met}_ci95_high']:.3f}]".replace("0.", ".")
                         used[f"{met}_CI|{dk_raw}|{m_raw}"] = ci_s
 
-    # 4. Pre-specified paired stats (8-pair Holm family)
+    # 4. Pre-specified paired stats (8-pair Holm family) + Exploratory contrasts
     for _, r in stats_df.iterrows():
         if r["Dataset"] not in PRIMARY_DATASETS or r["Metric"] not in ("PR_AUC", "MCC"):
             continue
         tag = f"{_tex_safe_key(r['Dataset'])}{_tex_safe_key(r['Metric'])}{_tex_safe_key(r['A'])}Vs{_tex_safe_key(r['B'])}"
         put(f"numDelta{tag}", f"{r['MeanDiff']:+.3f}")
         put(f"numCI{tag}", f"[{r['CI95_low']:+.3f}, {r['CI95_high']:+.3f}]")
-        put(f"numPHolm{tag}", f"{r['p_holm']:.3f}" if r["p_holm"] >= 0.001 else "$<0.001$")
-        put(f"numPTostHolm{tag}", f"{r['p_tost_holm']:.3f}" if r["p_tost_holm"] >= 0.001 else "$<0.001$")
+        put(f"numPHolm{tag}", _fmt_p(float(r["p_holm"])))
+        put(f"numPTostHolm{tag}", _fmt_p(float(r["p_tost_holm"])))
         put(f"numPRope{tag}", f"{r['P_ROPE']:.3f}")
 
-    # 5. Calibration arms (WBCE raw vs BCE raw vs WBCE Platt)
+    if expl_df is not None and not expl_df.empty:
+        for _, r in expl_df.iterrows():
+            if r["Dataset"] not in PRIMARY_DATASETS or r["Metric"] not in ("PR_AUC", "MCC"):
+                continue
+            tag = f"{_tex_safe_key(r['Dataset'])}{_tex_safe_key(r['Metric'])}{_tex_safe_key(r['A'])}Vs{_tex_safe_key(r['B'])}"
+            put(f"numExplDelta{tag}", f"{r['MeanDiff']:+.3f}")
+            put(f"numExplCI{tag}", f"[{r['CI95_low']:+.3f}, {r['CI95_high']:+.3f}]")
+            put(f"numExplPRope{tag}", f"{r['P_ROPE']:.3f}")
+
+    # 4b. TOST negative controls (all 8 rows + min p_tost) & margin sensitivity
+    if not nc_df.empty:
+        put("numNegCtrlCount", str(len(nc_df)))
+        put("numNegCtrlMinPTost", f"{float(nc_df['p_tost'].min()):.3f}")
+        for _, r in nc_df.iterrows():
+            tag = f"{_tex_safe_key(r['Dataset'])}{_tex_safe_key(r['Metric'])}{_tex_safe_key(r['Control'])}"
+            put(f"numNCDelta{tag}", f"{r['MeanDiff']:+.3f}")
+            put(f"numNCCI{tag}", f"[{r['CI95_low']:+.3f}, {r['CI95_high']:+.3f}]")
+            put(f"numNCPTost{tag}", f"{r['p_tost']:.3f}")
+            put(f"numNCPRope{tag}", f"{r['P_ROPE']:.3f}")
+
+    sens_path = os.path.join(csv_dir, "equivalence_margin_sensitivity.csv")
+    if os.path.exists(sens_path):
+        sdf = pd.read_csv(sens_path)
+        for _, r in sdf.iterrows():
+            if r["Dataset"] in ("cdc_diabetes", "diabetes_130", "heart_4site") and r["Metric"] in ("PR_AUC", "MCC"):
+                tag = (f"{_tex_safe_key(r['Dataset'])}{_tex_safe_key(r['Metric'])}"
+                       f"{_tex_safe_key(r['A'])}Vs{_tex_safe_key(r['B'])}{_tex_safe_key(str(r['MarginLabel']))}")
+                put(f"numSensPTost{tag}", _fmt_p(float(r["p_tost"])))
+                put(f"numSensMargin{tag}", f"{float(r['MarginVal']):.3f}")
+                put(f"numSensPRope{tag}", f"{float(r['P_ROPE']):.3f}")
+
+    # 5. Calibration arms: ALL 9 models (N1) + Platt slopes & MCC delta
     if not cal_sum.empty:
         for _, r in cal_sum.iterrows():
-            if r["Model"] not in ("CentralizedMLP-Parity", "FedAvg", "LogisticRegression-Parity", "XGBoost-Parity", "FedXGBoost"):
-                continue
             tag = f"{_tex_safe_key(r['Dataset'])}{_tex_safe_key(r['Arm'])}{_tex_safe_key(r['Model'])}"
             put(f"numCalECE{tag}", f"{r['ECE_mean']:.3f}")
             put(f"numCalBrier{tag}", f"{r['Brier_mean']:.3f}")
             put(f"numCalECEPlatt{tag}", f"{r['ECE_Cal_mean']:.3f}")
             put(f"numCalBrierPlatt{tag}", f"{r['Brier_Cal_mean']:.3f}")
+            if "CalSlope_Cal_mean" in r and np.isfinite(r["CalSlope_Cal_mean"]):
+                put(f"numCalSlopePlatt{tag}", f"{r['CalSlope_Cal_mean']:.2f}")
+            if "MCC_mean" in r and "MCC_Cal_mean" in r and np.isfinite(r["MCC_mean"]) and np.isfinite(r["MCC_Cal_mean"]):
+                put(f"numCalMCCRaw{tag}", f"{r['MCC_mean']:.3f}")
+                put(f"numCalMCCPlatt{tag}", f"{r['MCC_Cal_mean']:.3f}")
+                put(f"numCalDeltaMCCPlatt{tag}", f"{(r['MCC_Cal_mean'] - r['MCC_mean']):+.3f}")
 
-    # 6. Site-specific FedAvg vs LocalOnly
+    # 6. Site-specific FedAvg vs LocalOnly + Heart per-site means & fold sizes (B6 #3 & #7)
     if not site_paired.empty:
         for _, r in site_paired[site_paired["A"] == "FedAvg"].iterrows():
             tag = f"{_tex_safe_key(r['Dataset'])}{_tex_safe_key(r['Metric'])}"
             put(f"numSiteDeltaFedAvgLocal{tag}", f"{r['MeanDiff']:+.3f}")
             put(f"numSiteCIFedAvgLocal{tag}", f"[{r['CI95_low']:+.3f}, {r['CI95_high']:+.3f}]")
+            put(f"numSitePRawFedAvgLocal{tag}", _fmt_p(float(r["p_raw"])))
+            put(f"numSitePHolmFedAvgLocal{tag}", _fmt_p(float(r["p_holm"])))
+            put(f"numSitePTostFedAvgLocal{tag}", _fmt_p(float(r["p_tost"])))
+            put(f"numSitePRopeFedAvgLocal{tag}", f"{r['P_ROPE']:.3f}")
 
-    # 7. Pitfall & Clean-Null summary macros
+    if heart_per_site is not None and not heart_per_site.empty:
+        for _, r in heart_per_site.iterrows():
+            if r["Model"] not in ("LocalOnly", "FedAvg", "CentralizedMLP-Parity"):
+                continue
+            tag = f"{_tex_safe_key(r['Site'])}{_tex_safe_key(r['Model'])}"
+            put(f"numHeartSitePR{tag}", f"{r['PR_AUC_mean']:.3f}")
+            put(f"numHeartSiteMCC{tag}", f"{r['MCC_mean']:.3f}")
+            if r["Model"] == "FedAvg" and "n_site_test_mean" in r:
+                put(f"numHeartSiteNTest{_tex_safe_key(r['Site'])}", f"{r['n_site_test_mean']:.1f}")
+
+    # 6b. LOSO (Heart 4-site) & Realism scaling sweeps
+    if loso_sum is not None and not loso_sum.empty:
+        for _, r in loso_sum.iterrows():
+            mk = _tex_safe_key(r["Model"])
+            put(f"numLosoPR{mk}", f"{r['PR_AUC_mean']:.3f}")
+            put(f"numLosoPRSD{mk}", f"{r['PR_AUC_sd']:.3f}")
+            put(f"numLosoMCC{mk}", f"{r['MCC_mean']:.3f}")
+            put(f"numLosoMCCSD{mk}", f"{r['MCC_sd']:.3f}")
+
+    if rgap_df is not None and not rgap_df.empty:
+        for _, r in rgap_df.iterrows():
+            if r["Metric"] not in ("PR_AUC", "MCC"):
+                continue
+            tag = f"{_tex_safe_key(r['Dataset'])}{_tex_safe_key(r['SweepLabel'])}{_tex_safe_key(r['Metric'])}"
+            put(f"numRealDelta{tag}", f"{r['MeanDiff']:+.3f}")
+            put(f"numRealCI{tag}", f"[{r['CI95_low']:+.3f}, {r['CI95_high']:+.3f}]")
+            put(f"numRealPTost{tag}", _fmt_p(float(r["p_tost"])))
+
+    # 7. Pitfall & Clean-Null summary macros (T9: Boot CI + NB CI + Sig count)
     if not rank_df.empty:
         for _, r in rank_df[rank_df["Metric"].isin(["MCC", "PR_AUC"])].iterrows():
             tag = f"{_tex_safe_key(r['Dataset'])}{_tex_safe_key(r['Preset'])}{_tex_safe_key(r['Metric'])}"
             put(f"numPitMean{tag}", f"{r['MeanInfl']:+.3f}")
             put(f"numPitCI{tag}", f"[{r['MeanInfl_lo']:+.3f}, {r['MeanInfl_hi']:+.3f}]")
+            if "MeanInfl_NB_lo" in r and np.isfinite(r["MeanInfl_NB_lo"]):
+                put(f"numPitNBCI{tag}", f"[{r['MeanInfl_NB_lo']:+.3f}, {r['MeanInfl_NB_hi']:+.3f}]")
             put(f"numPitRho{tag}", f"{r['Spearman_rho']:.2f}")
             put(f"numPitTau{tag}", f"{r['Kendall_tau']:.2f}")
             put(f"numPitFlip{tag}", f"{100.0 * r['Boot_Top1_Flip_Rate']:.0f}\\%")
+            put(f"numPitSig{tag}", str(int(r["N_Models_Sig_Holm"])))
 
-    # 8. P5 repeat-patient overlap & FedAvg delta
+    # 7b. T10 P1 scaling power-law fits & points
+    if p1_fit is not None and not p1_fit.empty:
+        for _, r in p1_fit.iterrows():
+            sk = _tex_safe_key(r["Spec"])
+            put(f"numPOneSlope{sk}", f"{r['Slope']:.2f}")
+            put(f"numPOneSlopeCI{sk}", f"[{r['Slope_CI95_low']:.2f}, {r['Slope_CI95_high']:.2f}]")
+            put(f"numPOneRTwo{sk}", f"{r['R2']:.2f}")
+    if p1_pts is not None and not p1_pts.empty:
+        for _, r in p1_pts.iterrows():
+            tk = f"{_tex_safe_key(r['Dataset'])}N{_tex_safe_key(str(int(r['n_test_sub'])))}"
+            put(f"numPOnePtDelta{tk}", f"{r['Delta_MCC_mean']:+.3f}")
+            put(f"numPOnePtNPos{tk}", f"{r['n_pos_mean']:.0f}")
+
+    # 8. Legacy P5 (cohort-shift) + T7 Single-Cohort Paired P5 (B2)
     if not p5_sum.empty:
         put("numPFivePatientOverlap", f"{100.0 * float(p5_sum['PatientOverlapFrac'].iloc[0]):.1f}\\%")
         for met in ("PR_AUC", "MCC"):
@@ -1046,12 +1335,79 @@ def export_numbers_and_macros(ds_df: pd.DataFrame, main_sum: pd.DataFrame, stats
                 put(f"numPFiveFedAvgDelta{_tex_safe_key(met)}", f"{r['Delta']:+.3f}")
                 put(f"numPFiveFedAvgCI{_tex_safe_key(met)}", f"[{r['CI95_low']:+.3f}, {r['CI95_high']:+.3f}]")
 
+    p5_same_path = os.path.join(csv_dir, "pitfall_p5_paired_same_cohort.csv")
+    if os.path.exists(p5_same_path):
+        p5s = pd.read_csv(p5_same_path)
+        put("numPFiveSameOverlapRec", f"{100.0 * float(p5s['OverlapRecord'].iloc[0]):.1f}\\%")
+        put("numPFiveSameOverlapGrp", f"{100.0 * float(p5s['OverlapGrouped'].iloc[0]):.1f}\\%")
+        for met in ("ROC_AUC", "PR_AUC", "MCC"):
+            mk = _tex_safe_key(met)
+            sub_m = p5s[p5s["Metric"] == met]
+            n_sig = int((sub_m["p_holm"] < 0.05).sum())
+            put(f"numPFiveSameSig{mk}", str(n_sig))
+            for m_raw in ("CentralizedMLP-Parity", "LogisticRegression-Parity", "RandomForest-Parity",
+                          "XGBoost-Parity", "FedAvg", "FedProx", "FedAdam", "SCAFFOLD", "FedXGBoost"):
+                rm = sub_m[sub_m["Model"] == m_raw]
+                if not rm.empty:
+                    r = rm.iloc[0]
+                    tag = f"{_tex_safe_key(m_raw)}{mk}"
+                    put(f"numPFiveSameDelta{tag}", f"{r['MeanDiff']:+.3f}")
+                    put(f"numPFiveSameCI{tag}", f"[{r['CI95_low']:+.3f}, {r['CI95_high']:+.3f}]")
+                    put(f"numPFiveSamePHolm{tag}", _fmt_p(float(r["p_holm"])))
+
+    # 9. T8 Matched-Loss Paired Contrasts (B3)
+    ml_path = os.path.join(csv_dir, "stats_matched_loss_paired.csv")
+    if os.path.exists(ml_path):
+        mldf = pd.read_csv(ml_path)
+        for _, r in mldf.iterrows():
+            tag = f"{_tex_safe_key(r['Dataset'])}{_tex_safe_key(r['Arm'])}{_tex_safe_key(r['Metric'])}{_tex_safe_key(r['A'])}Vs{_tex_safe_key(r['B'])}"
+            put(f"numMLDelta{tag}", f"{r['MeanDiff']:+.3f}")
+            put(f"numMLCI{tag}", f"[{r['CI95_low']:+.3f}, {r['CI95_high']:+.3f}]")
+            put(f"numMLPHolm{tag}", _fmt_p(float(r["p_holm"])))
+            put(f"numMLPTostHolm{tag}", _fmt_p(float(r["p_tost_holm"])))
+            put(f"numMLPRope{tag}", f"{r['P_ROPE']:.3f}")
+
+    # 10. T11 Dev-Tuned Focal Ablation (N2)
+    ft_path = os.path.join(csv_dir, "focal_tuned_ablation_paired.csv")
+    if os.path.exists(ft_path):
+        ftdf = pd.read_csv(ft_path)
+        for _, r in ftdf.iterrows():
+            tag = f"{_tex_safe_key(r['Dataset'])}{_tex_safe_key(r['Model'])}{_tex_safe_key(r['Metric'])}"
+            put(f"numFocMean{tag}", f"{r['Focal_Mean']:.3f}")
+            put(f"numFocDelta{tag}", f"{r['MeanDiff']:+.3f}")
+            put(f"numFocCI{tag}", f"[{r['CI95_low']:+.3f}, {r['CI95_high']:+.3f}]")
+            put(f"numFocPHolm{tag}", _fmt_p(float(r["p_holm"])))
+        foc_res = collect_keys("loss_focal_tuned", out_dir, ("results",))["results"]
+        if not foc_res.empty:
+            for dk in ("stroke", "diabetes_130"):
+                for m_raw in ("CentralizedMLP-Parity", "FedAvg", "FedProx"):
+                    sub = foc_res[(foc_res["Dataset"] == dk) & (foc_res["Model"] == m_raw)]
+                    if not sub.empty:
+                        z_cnt = int((sub["MCC"].abs() < 1e-6).sum())
+                        put(f"numFocZeroSplits{_tex_safe_key(dk)}{_tex_safe_key(m_raw)}", str(z_cnt))
+
+    # 11. T12 Boundary Optima Audit & Extension (B9)
+    ba_path = os.path.join(csv_dir, "tuning_boundary_audit_table.csv")
+    if os.path.exists(ba_path):
+        badf = pd.read_csv(ba_path)
+        for _, r in badf.iterrows():
+            dk = _tex_safe_key(r["Dataset"])
+            put(f"numEdgeCnt{dk}", str(int(r["ModelsAtEdge"])))
+            put(f"numTopTwoGapCMLP{dk}", f"{float(r['CMLP_Top1_Top2_Gap']):.4f}")
+            put(f"numSeedSDCMLP{dk}", f"{float(r['CMLP_MeanSeedSD']):.4f}")
+
+    be_path = os.path.join(csv_dir, "boundary_extension_audit.csv")
+    if os.path.exists(be_path):
+        bedf = pd.read_csv(be_path)
+        for _, r in bedf[bedf["Label"] != "orig_verify"].iterrows():
+            tag = f"{_tex_safe_key(r['Dataset'])}{_tex_safe_key(r['Model'])}{_tex_safe_key(r['Label'])}"
+            put(f"numExtDelta{tag}", f"{float(r['DeltaValPR']):+.4f}")
+
     payload = dict(_used=used, macros=macros)
     pnum_path = os.path.join(out_dir, "paper_numbers.json")
     with open(pnum_path, "w", encoding="utf-8") as f:
         json.dump(payload, f, indent=2, sort_keys=True)
 
-    # Write numbers.tex into results_v2/ and paper_ijcnn2027/ (if present)
     tex_lines = [
         "% AUTO-GENERATED BY analysis.py FROM results_v2/paper_numbers.json — DO NOT EDIT BY HAND",
     ]
@@ -1063,7 +1419,6 @@ def export_numbers_and_macros(ds_df: pd.DataFrame, main_sum: pd.DataFrame, stats
     if paper_dir and os.path.isdir(paper_dir):
         Path(os.path.join(paper_dir, "numbers.tex")).write_text(tex_content, encoding="utf-8")
     return macros
-
 
 # =============================================================================
 # Main entry point
@@ -1215,11 +1570,24 @@ def main():
     print(rgap_df[["Dataset", "SweepLabel", "Metric", "CMLP_Mean", "FedAvg_Mean", "MeanDiff",
                    "CI95_low", "CI95_high", "p_tost", "P_ROPE"]].to_string(index=False, float_format=lambda x: f"{x:.4f}"))
 
+    # 8b. T10 P1 scaling power-law fit vs n_test and n_pos
+    p1_pts, p1_fit = analyze_p1_scaling_fit(main_res, args.out_dir, ds_df, csv_dir)
+    if not p1_fit.empty:
+        print("\n=== 14. TASK T10 (B4): P1 LOG-LOG SCALING FITS (n_test vs n_pos) ===")
+        print(p1_fit[["Spec", "XVar", "N_Points", "Slope", "Slope_CI95_low", "Slope_CI95_high", "R2"]].to_string(
+            index=False, float_format=lambda x: f"{x:.4f}"
+        ))
+
     # 9. Figures & automated LaTeX macros
-    build_figures(main_sum, rank_df, p1_sc_sum, cal_sum, heart_per_site, real_sum, fig_dir)
+    build_figures(
+        main_sum, rank_df, p1_sc_sum, cal_sum, heart_per_site, real_sum, fig_dir,
+        p1_pts=p1_pts, p1_fit=p1_fit, rgap_df=rgap_df,
+    )
     macros = export_numbers_and_macros(
         ds_df, main_sum, stats_df, power_df, cal_sum, site_paired, rank_df, p5_sum, nc_df,
         args.out_dir, args.paper_dir,
+        expl_df=expl_df, heart_per_site=heart_per_site, loso_sum=loso_sum,
+        rgap_df=rgap_df, p1_pts=p1_pts, p1_fit=p1_fit,
     )
     print(f"\nGenerated 4 TrueType vector figures in {fig_dir} and {len(macros)} LaTeX macros in numbers.tex.")
 

@@ -1004,15 +1004,15 @@ def test_dev_tuner_equal_budget_disjoint_seeds_and_test_invariance(tmp_path):
     with pytest.raises(ValueError):
         td.tune_dataset("heart", DATA, str(tmp_path), base_cfg=FAST, dev_seeds=(42,), models=["FedAvg"], verbose=False)
 
-    # 3. Corrupting the outer test fold of dev seed 1001 must leave tuning results bitwise identical
+    # 3. Corrupting the entire 80% evaluation partition (features X) must leave 20% dev-partition tuning bitwise identical
     ds1 = fb.load_raw("heart", DATA)
     dev_cfg = dataclasses.replace(FAST, seeds=(1001,), n_repeats=1, rounds=2, local_epochs=1, central_max_epochs=2)
-    _, _, _, _, te_dev = next(fb.iter_splits(ds1, dev_cfg))
+    _, _, dev_idx, eval_idx = fb.split_dev_eval(ds1, dev_frac=0.20)
+    assert len(np.intersect1d(dev_idx, eval_idx)) == 0
     ds2 = fb.RawDataset(ds1.key, ds1.X.copy(), ds1.y.copy(), ds1.numeric, ds1.categorical, ds1.notes)
-    ds2.y.iloc[te_dev] = 1 - ds2.y.iloc[te_dev]
     for c in ds2.numeric:
         ds2.X[c] = ds2.X[c].astype(float)
-    ds2.X.loc[ds2.X.index[te_dev], ds2.numeric] = ds2.X.loc[ds2.X.index[te_dev], ds2.numeric] * 5.0 + 9.0
+    ds2.X.loc[ds2.X.index[eval_idx], ds2.numeric] = ds2.X.loc[ds2.X.index[eval_idx], ds2.numeric] * 5.0 + 9.0
 
     sub_models = ["FedAvg", "SCAFFOLD", "LogisticRegression-Parity"]
     bp1, df1 = td.tune_dataset("heart", DATA, str(tmp_path / "r1"), base_cfg=dev_cfg,
@@ -1404,6 +1404,157 @@ def test_clean_null_control_preserves_partitions_and_test_invariance():
     pd.testing.assert_frame_equal(out1["history"], out1_corrupt["history"])
 
 
+# ----------------------------------------------------------------- 5ac. Round-3 Task T7 (Single-cohort paired P5 grouped vs record split)
+def test_t7_p5_same_cohort_grouped_vs_record_split():
+    """T7 compares patient-grouped (0% overlap) vs record-level (>25% overlap) CV on the exact same non-dedup eval cohort."""
+    p = os.path.join(DATA, fb.DATA_FILES["diabetes_130"])
+    if not os.path.exists(p):
+        pytest.skip("diabetic_data.csv not present")
+    ds_dedup = fb.load_raw("diabetes_130", DATA, dedup_patients=True)
+    ds_nodedup = fb.load_raw("diabetes_130", DATA, dedup_patients=False)
+    ds_eval, dev_pids, _ = fb.filter_eval_by_dedup_patients(ds_nodedup, ds_dedup, dev_frac=0.20)
+    pids = ds_eval.notes["patient_ids"]
+    # Zero patient overlap with tuning dev partition
+    assert len(np.intersect1d(pids, dev_pids)) == 0
+    assert len(ds_eval.y) > 75000
+
+    cfg_g = dataclasses.replace(FAST, seeds=(42,), n_repeats=1, group_by_patient=True)
+    cfg_r = dataclasses.replace(FAST, seeds=(42,), n_repeats=1, group_by_patient=False)
+    splits_g = list(fb.iter_splits(ds_eval, cfg_g))
+    splits_r = list(fb.iter_splits(ds_eval, cfg_r))
+    assert len(splits_g) == len(splits_r) == 5
+    # Exact same total test encounters tested per seed (100% of ds_eval) and identical mean n_test
+    assert sum(len(te) for *_, te in splits_g) == len(ds_eval.y)
+    assert sum(len(te) for *_, te in splits_r) == len(ds_eval.y)
+    # 0% train/test patient overlap in grouped arm vs >25% in record-level arm
+    for _, _, _, tr_g, te_g in splits_g:
+        assert len(np.intersect1d(pids[tr_g], pids[te_g])) == 0
+    ov_r = [float(np.mean(np.isin(pids[te_r], pids[tr_r]))) for _, _, _, tr_r, te_r in splits_r]
+    assert min(ov_r) > 0.25, f"Expected >25% overlap in record arm, got {ov_r}"
+
+    # Verify grouped client partition & inner train/val have 0% patient overlap on 1 fold
+    _, _, _, tr0, _ = splits_g[0]
+    ytr0, ptr0 = ds_eval.y.values.astype(int)[tr0], pids[tr0]
+    parts, _ = fb.dirichlet_group_partition(ytr0, ptr0, 5, 0.5, 42, 5, 5, 100, 50)
+    for i in range(5):
+        for j in range(i + 1, 5):
+            assert len(np.intersect1d(ptr0[parts[i]], ptr0[parts[j]])) == 0
+    ctr, cva = fb.grouped_client_split(parts[0], ytr0, ptr0, 0.2, 42)
+    assert len(np.intersect1d(ptr0[ctr], ptr0[cva])) == 0
+
+
+def test_t8_matched_loss_overrides_enforce_identical_loss():
+    """T8 matched-loss helper forces identical loss across FL, parity neural, local-only, and tree models."""
+    import run_all_experiments as rae
+    ds = fb.load_raw("heart_4site", DATA)
+    seed, rep, fold, tr, te = next(fb.iter_splits(ds, FAST))
+    dummy_ov = {
+        "CentralizedMLP-Parity": {"lr": 1e-3, "weight_decay": 0.0, "loss": "wbce"},
+        "FedAvg": {"lr": 1e-3, "weight_decay": 0.0, "loss": "bce"},
+        "FedAvg-SGD": {"sgd_lr": 0.05, "max_grad_norm": 1.0, "loss": "wbce"},
+        "SCAFFOLD": {"sgd_lr": 0.05, "max_grad_norm": 1.0, "loss": "bce"},
+        "XGBoost-Parity": {"max_depth": 3, "learning_rate": 0.1, "scale_pos_weight": "balanced"},
+        "FedXGBoost": {"fedxgb_max_depth": 3, "fedxgb_lr": 0.1, "fedxgb_scale_pos_weight": 1.0},
+    }
+    for mode in ("bce", "wbce"):
+        ov_m = rae._force_loss_overrides(dummy_ov, mode)
+        cfg_m = dataclasses.replace(FAST, loss=mode)
+        out = fb.run_split(ds, tr, te, seed, rep, fold, cfg_m, [None], ["FedAvg", "FedAvg-SGD", "SCAFFOLD"],
+                           run_central=False, run_parity=True, run_local_only=True, model_overrides=ov_m)
+        r = out["results"].set_index("Model")
+        for m in ("CentralizedMLP-Parity", "FedAvg", "FedAvg-SGD", "SCAFFOLD", "LocalOnly-Weighted"):
+            assert r.loc[m, "Loss"] == mode, (mode, m, r.loc[m, "Loss"])
+        assert "PredStd" in r.columns and "FracPosPred" in r.columns
+
+
+def test_t12_boundary_extension_strictly_dev_only():
+    """T12 boundary extension contexts must read strictly from the 20% dev split (zero overlap with 80% eval)."""
+    import tune_dev as td
+    ds_full = fb.load_raw("heart_4site", DATA)
+    ds_dev, ds_eval, dev_idx, eval_idx = fb.split_dev_eval(ds_full, dev_frac=0.20)
+    assert len(np.intersect1d(dev_idx, eval_idx)) == 0
+    # Corrupting 80% eval features leaves dev contexts and extended trial scores bitwise identical
+    ds_corrupt = fb.RawDataset(ds_full.key, ds_full.X.copy(), ds_full.y.copy(),
+                               ds_full.numeric, ds_full.categorical, ds_full.notes, ds_full.sites.copy())
+    for c in ds_corrupt.numeric:
+        ds_corrupt.X[c] = ds_corrupt.X[c].astype(float)
+    ds_corrupt.X.loc[ds_corrupt.X.index[eval_idx], ds_corrupt.numeric] = -999.0
+    ds_dev2, _, dev_idx2, _ = fb.split_dev_eval(ds_corrupt, dev_frac=0.20)
+    assert np.array_equal(dev_idx, dev_idx2)
+    cfg = dataclasses.replace(FAST, rounds=2, local_epochs=1, central_max_epochs=2)
+    c1 = td._build_dev_contexts(ds_dev, cfg, (1001,), None, fb.resolve_device("cpu"))
+    c2 = td._build_dev_contexts(ds_dev2, cfg, (1001,), None, fb.resolve_device("cpu"))
+    r1 = td._eval_trial("FedAvg", {"lr": 0.1, "weight_decay": 0.03, "loss": "bce"}, c1[0], cfg)
+    r2 = td._eval_trial("FedAvg", {"lr": 0.1, "weight_decay": 0.03, "loss": "bce"}, c2[0], cfg)
+    assert r1["ValPR_AUC"] == r2["ValPR_AUC"]
+
+
+def test_t11_focal_dev_tuner_and_collapse_diagnostics(tmp_path):
+    """T11 focal tuner uses 24-trial (gamma, lr, wd) grid strictly on 20% dev split and logs PredStd/FracPosPred."""
+    import tune_dev as td
+    grid = td.focal_search_grid()
+    assert len(grid) == 24
+    assert {g["focal_gamma"] for g in grid} == {0.5, 1.0, 2.0}
+    assert {g["loss"] for g in grid} == {"focal"}
+
+    ds1 = fb.load_raw("heart_4site", DATA)
+    _, _, dev_idx, eval_idx = fb.split_dev_eval(ds1, dev_frac=0.20)
+    ds2 = fb.RawDataset(ds1.key, ds1.X.copy(), ds1.y.copy(), ds1.numeric, ds1.categorical, ds1.notes, ds1.sites.copy())
+    for c in ds2.numeric:
+        ds2.X[c] = ds2.X[c].astype(float)
+    ds2.X.loc[ds2.X.index[eval_idx], ds2.numeric] = 1234.0
+
+    dev_cfg = dataclasses.replace(FAST, seeds=(1001,), n_repeats=1, rounds=2, local_epochs=1, central_max_epochs=2)
+    bp1, df1 = td.tune_focal_dataset("heart_4site", DATA, str(tmp_path / "f1"), base_cfg=dev_cfg,
+                                     dev_seeds=(1001,), models=["CentralizedMLP-Parity", "FedAvg", "FedProx"],
+                                     verbose=False, ds_override=ds1)
+    bp2, df2 = td.tune_focal_dataset("heart_4site", DATA, str(tmp_path / "f2"), base_cfg=dev_cfg,
+                                     dev_seeds=(1001,), models=["CentralizedMLP-Parity", "FedAvg", "FedProx"],
+                                     verbose=False, ds_override=ds2)
+    assert bp1 == bp2
+    pd.testing.assert_frame_equal(df1.drop(columns=["Runtime_s"]), df2.drop(columns=["Runtime_s"]))
+
+    # Verify focal run_split honors focal_gamma & reports finite PredStd and FracPosPred
+    seed, rep, fold, tr, te = next(fb.iter_splits(ds1, FAST))
+    out = fb.run_split(ds1, tr, te, seed, rep, fold, dataclasses.replace(FAST, loss="focal"),
+                       [None], ["FedAvg", "FedProx"], run_central=False, run_parity=True, run_local_only=False,
+                       model_overrides=bp1)
+    r = out["results"].set_index("Model")
+    for m in ("CentralizedMLP-Parity", "FedAvg", "FedProx"):
+        assert r.loc[m, "Loss"] == "focal"
+        assert np.isfinite(r.loc[m, "PredStd"]) and 0.0 <= r.loc[m, "FracPosPred"] <= 1.0
+
+
+def test_t9_pitfall_nb_ci_wider_than_bootstrap_and_stroke_present():
+    """T9 (B5): _bootstrap_rank_and_mean emits Nadeau-Bengio across-model mean CIs alongside bootstrap CIs."""
+    import analysis as an
+    rng = np.random.default_rng(7)
+    idx = pd.MultiIndex.from_product([[42, 52, 62, 72, 82], [0], [0, 1, 2, 3, 4]], names=["Seed", "Repetition", "Fold"])
+    cols = list(an.PITFALL_MODELS)
+    A = pd.DataFrame(rng.normal(0.5, 0.05, size=(len(idx), len(cols))), index=idx, columns=cols)
+    B = A + rng.normal(0.04, 0.03, size=(len(idx), len(cols)))
+    res = an._bootstrap_rank_and_mean(A, B, n_boot=300, seed=123)
+    for k in ("MeanInfl_lo", "MeanInfl_hi", "MeanInfl_NB_lo", "MeanInfl_NB_hi", "MeanInfl_NB_SE"):
+        assert k in res and np.isfinite(res[k])
+    boot_w = res["MeanInfl_hi"] - res["MeanInfl_lo"]
+    nb_w = res["MeanInfl_NB_hi"] - res["MeanInfl_NB_lo"]
+    assert nb_w > boot_w, f"NB CI ({nb_w:.4f}) should exceed split bootstrap CI ({boot_w:.4f})"
+
+
+def test_t10_p1_scaling_fit_recovers_power_law():
+    """T10 (B4): P1 scaling fit outputs finite slopes, bootstrap CIs, and higher R^2 for n_pos across imbalanced cohorts."""
+    from pathlib import Path
+    p_fit = Path("results_v2/csv/pitfall_p1_scaling_fit.csv")
+    if not p_fit.exists():
+        pytest.skip("pitfall_p1_scaling_fit.csv not generated yet")
+    df = pd.read_csv(p_fit).set_index("Spec")
+    for sp in ("diabetes_130", "cdc_diabetes", "pooled_4cohorts_ntest", "pooled_4cohorts_npos"):
+        assert sp in df.index
+        assert np.isfinite(df.loc[sp, "Slope"]) and df.loc[sp, "Slope"] < 0
+        assert df.loc[sp, "Slope_CI95_low"] < df.loc[sp, "Slope"] < df.loc[sp, "Slope_CI95_high"]
+    assert df.loc["pooled_4cohorts_npos", "R2"] > df.loc["pooled_4cohorts_ntest", "R2"]
+
+
 # ----------------------------------------------------------------- 6. manuscript vs experiment CSVs
 def test_manuscript_tables_match_result_files():
     """Verify results_v2 cleanliness (zero legacy rows), paper_numbers.json, numbers.tex macros, and PDF compliance."""
@@ -1457,7 +1608,7 @@ def test_manuscript_tables_match_result_files():
     ntex_path = os.path.join(res_dir, "numbers.tex")
     assert os.path.exists(ntex_path), "Missing results_v2/numbers.tex"
     ntex = open(ntex_path, "r", encoding="utf-8").read()
-    parsed = dict(re.findall(r"\\newcommand\{\\([A-Za-z]+)\}\{([^}]*)\}", ntex))
+    parsed = dict(re.findall(r"^\\newcommand\{\\([A-Za-z]+)\}\{(.*)\}$", ntex, flags=re.M))
     assert parsed == macros, "numbers.tex macros out of sync with paper_numbers.json"
 
     # Optional manuscript & PDF checks (skip cleanly on fresh code-only bundle clones)

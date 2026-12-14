@@ -52,7 +52,7 @@ from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (average_precision_score, confusion_matrix,
                              roc_auc_score)
-from sklearn.model_selection import RepeatedStratifiedKFold, train_test_split
+from sklearn.model_selection import RepeatedStratifiedKFold, StratifiedGroupKFold, train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
@@ -72,6 +72,7 @@ class Config:
     device: str = "cpu"                   # 'cpu' | 'cuda' | 'auto'
     deterministic: bool = True
     train_seed_offset: int = 0            # >0 changes training/init RNGs on identical splits (N1 null control)
+    group_by_patient: bool = False        # patient-grouped CV, client partition & inner val (T7/P5 clean arm)
     # federated setup
     num_clients: int = 5
     client_fraction: float = 1.0          # fraction of clients participating per round (0 < f <= 1)
@@ -833,6 +834,78 @@ def split_dev_eval(ds: RawDataset, dev_frac: float = 0.20,
     return _subset(dev_idx, "dev"), _subset(eval_idx, "eval"), dev_idx, eval_idx
 
 
+def filter_eval_by_dedup_patients(ds_nodedup: RawDataset, ds_dedup: RawDataset,
+                                  dev_frac: float = 0.20,
+                                  split_seed: int = DEV_EVAL_SPLIT_SEED) -> Tuple[RawDataset, np.ndarray, np.ndarray]:
+    """Exclude all encounters of the 20% dedup dev-partition patients from the non-dedup table.
+
+    Guarantees 0% patient overlap between dev tuning and the single-cohort P5 evaluation table.
+    """
+    _, _, dev_idx_d, _ = split_dev_eval(ds_dedup, dev_frac=dev_frac, split_seed=split_seed)
+    dev_pids = np.unique(np.asarray(ds_dedup.notes["patient_ids"], dtype=np.int64)[dev_idx_d])
+    all_pids = np.asarray(ds_nodedup.notes["patient_ids"], dtype=np.int64)
+    eval_mask = ~np.isin(all_pids, dev_pids)
+    eval_rows = np.sort(np.where(eval_mask)[0])
+    assert len(np.intersect1d(all_pids[eval_rows], dev_pids)) == 0
+    sub_notes = dict(
+        ds_nodedup.notes,
+        partition_role="eval_same_cohort_p5",
+        dev_eval_split_seed=int(split_seed),
+        dev_frac=float(dev_frac),
+        source_indices_sha256=_ids_hash(eval_rows),
+        source_n=int(len(ds_nodedup.y)),
+        patient_ids=all_pids[eval_rows],
+        unique_patients=int(len(np.unique(all_pids[eval_rows]))),
+    )
+    sub_sites = ds_nodedup.sites.iloc[eval_rows].reset_index(drop=True) if ds_nodedup.sites is not None else None
+    ds_eval = RawDataset(
+        key=ds_nodedup.key,
+        X=ds_nodedup.X.iloc[eval_rows].reset_index(drop=True),
+        y=ds_nodedup.y.iloc[eval_rows].reset_index(drop=True),
+        numeric=list(ds_nodedup.numeric),
+        categorical=list(ds_nodedup.categorical),
+        notes=sub_notes,
+        sites=sub_sites,
+    )
+    return ds_eval, dev_pids, eval_rows
+
+
+def dirichlet_group_partition(y: np.ndarray, groups: np.ndarray, num_clients: int, alpha: float, seed: int,
+                              min_pos: int, min_neg: int, min_size: int, max_attempts: int):
+    """Patient-grouped Dirichlet partition: all encounters of a patient go to the same client."""
+    uniq_g, inv = np.unique(groups, return_inverse=True)
+    # Assign each unique patient a binary stratification label (1 if any encounter is positive)
+    g_pos = np.zeros(len(uniq_g), dtype=int)
+    np.maximum.at(g_pos, inv, np.asarray(y, dtype=int))
+    g_parts, attempts = dirichlet_label_partition(
+        g_pos, num_clients, alpha, seed,
+        min_pos=max(2, min_pos // 2), min_neg=max(2, min_neg // 2),
+        min_size=max(10, min_size // 2), max_attempts=max_attempts,
+    )
+    enc_parts = []
+    for gp in g_parts:
+        g_set = uniq_g[gp]
+        enc_idx = np.sort(np.where(np.isin(groups, g_set))[0])
+        enc_parts.append(enc_idx)
+    return enc_parts, attempts
+
+
+def grouped_client_split(idx: np.ndarray, y: np.ndarray, groups: np.ndarray, frac: float, seed: int):
+    """Patient-grouped stratified train/val split within one client (0% patient overlap between train & val)."""
+    g_sub = groups[idx]
+    y_sub = np.asarray(y[idx], dtype=int)
+    uniq_g, inv = np.unique(g_sub, return_inverse=True)
+    g_pos = np.zeros(len(uniq_g), dtype=int)
+    np.maximum.at(g_pos, inv, y_sub)
+    vals, cnts = np.unique(g_pos, return_counts=True)
+    n_va = int(np.ceil(len(uniq_g) * float(frac)))
+    can_strat = (len(vals) >= 2) and (int(cnts.min()) >= 2) and (n_va >= len(vals)) and ((len(uniq_g) - n_va) >= len(vals))
+    g_tr, g_va = train_test_split(uniq_g, test_size=frac, random_state=seed, stratify=(g_pos if can_strat else None))
+    tr = np.sort(idx[np.isin(g_sub, g_tr)])
+    va = np.sort(idx[np.isin(g_sub, g_va)])
+    return tr, va
+
+
 def stratified_client_split(idx: np.ndarray, y: np.ndarray, frac: float, seed: int):
     """Client-local stratified train/validation split (falls back cleanly if a class has <2 rows)."""
     y_sub = np.asarray(y[idx], dtype=int)
@@ -999,6 +1072,8 @@ def metrics_from_probs(y: np.ndarray, p: np.ndarray, thr: float) -> Dict[str, fl
                BalancedAccuracy=0.5 * (sens + spec), Precision=prec,
                Recall=sens, Specificity=spec, F1=f1, F2=f2, MCC=mcc,
                Brier=brier, ECE=ece, CalSlope=c_slope, CalIntercept=c_int,
+               PredStd=(float(np.std(p_arr)) if len(p_arr) and np.all(np.isfinite(p_arr)) else np.nan),
+               FracPosPred=(float(np.mean(pred)) if len(pred) else np.nan),
                TP=int(tp), FP=int(fp), TN=int(tn), FN=int(fn), Threshold=float(thr), n_test=len(y))
     if len(np.unique(y)) == 2:
         out["ROC_AUC"] = roc_auc_score(y, p_arr)
@@ -1916,13 +1991,23 @@ def run_split(ds: RawDataset, tr_idx: np.ndarray, te_idx: np.ndarray, seed: int,
             client_names = [str(s) for s in unique_sites]
             attempts = 1
         else:
-            parts, attempts = dirichlet_label_partition(
-                ytr_all, cfg.num_clients, float(alpha), stable_seed(split_seed, alpha),
-                cfg.min_pos_per_client, cfg.min_neg_per_client, cfg.min_client_size, cfg.max_partition_attempts)
+            if cfg.group_by_patient and ("patient_ids" in ds.notes) and (ds.notes["patient_ids"] is not None):
+                pids_tr = np.asarray(ds.notes["patient_ids"], dtype=np.int64)[tr_idx]
+                parts, attempts = dirichlet_group_partition(
+                    ytr_all, pids_tr, cfg.num_clients, float(alpha), stable_seed(split_seed, alpha),
+                    cfg.min_pos_per_client, cfg.min_neg_per_client, cfg.min_client_size, cfg.max_partition_attempts)
+            else:
+                parts, attempts = dirichlet_label_partition(
+                    ytr_all, cfg.num_clients, float(alpha), stable_seed(split_seed, alpha),
+                    cfg.min_pos_per_client, cfg.min_neg_per_client, cfg.min_client_size, cfg.max_partition_attempts)
             client_names = [f"client_{k + 1}" for k in range(len(parts))]
         csplits = []
         for k, pos in enumerate(parts):
-            ctr, cva = stratified_client_split(pos, ytr_all, cfg.inner_val_frac, stable_seed(split_seed, alpha_key, k))
+            if cfg.group_by_patient and ("patient_ids" in ds.notes) and (ds.notes["patient_ids"] is not None):
+                pids_tr = np.asarray(ds.notes["patient_ids"], dtype=np.int64)[tr_idx]
+                ctr, cva = grouped_client_split(pos, ytr_all, pids_tr, cfg.inner_val_frac, stable_seed(split_seed, alpha_key, k))
+            else:
+                ctr, cva = stratified_client_split(pos, ytr_all, cfg.inner_val_frac, stable_seed(split_seed, alpha_key, k))
             csplits.append((tr_idx[ctr], tr_idx[cva]))
         union_tr = np.sort(np.concatenate([a for a, _ in csplits]))
         union_va = np.sort(np.concatenate([b for _, b in csplits]))
@@ -2270,10 +2355,22 @@ def iter_splits(ds: RawDataset, cfg: Config):
         if int(joint.value_counts().min()) >= cfg.n_splits:
             strat_target = joint.values
     for seed in cfg.seeds:
-        rskf = RepeatedStratifiedKFold(n_splits=cfg.n_splits, n_repeats=cfg.n_repeats, random_state=seed)
-        for i, (tr, te) in enumerate(rskf.split(ds.X, strat_target)):
-            assert len(np.intersect1d(tr, te)) == 0
-            yield seed, i // cfg.n_splits, i % cfg.n_splits, tr, te
+        if cfg.group_by_patient:
+            if "patient_ids" not in ds.notes or ds.notes["patient_ids"] is None:
+                raise ValueError(f"Dataset {ds.key!r} has no patient_ids for group_by_patient CV.")
+            pids = np.asarray(ds.notes["patient_ids"], dtype=np.int64)
+            for rep in range(cfg.n_repeats):
+                sgkf = StratifiedGroupKFold(n_splits=cfg.n_splits, shuffle=True,
+                                            random_state=stable_seed("sgkf", seed, rep) % (2**31 - 1))
+                for fold, (tr, te) in enumerate(sgkf.split(ds.X, ds.y.values.astype(int), groups=pids)):
+                    assert len(np.intersect1d(tr, te)) == 0
+                    assert len(np.intersect1d(pids[tr], pids[te])) == 0
+                    yield seed, rep, fold, np.sort(tr), np.sort(te)
+        else:
+            rskf = RepeatedStratifiedKFold(n_splits=cfg.n_splits, n_repeats=cfg.n_repeats, random_state=seed)
+            for i, (tr, te) in enumerate(rskf.split(ds.X, strat_target)):
+                assert len(np.intersect1d(tr, te)) == 0
+                yield seed, i // cfg.n_splits, i % cfg.n_splits, tr, te
 
 
 def iter_loso_splits(ds: RawDataset, cfg: Config):
@@ -2314,7 +2411,7 @@ def run_experiment(tag: str, datasets: List[str], cfg: Config, alphas: List[floa
                    model_overrides: Optional[Dict[str, Dict[str, object]]] = None,
                    run_tabpfn: bool = False, loso: bool = False,
                    use_eval_partition: bool = False, dev_frac: float = 0.20,
-                   dedup_patients: bool = True):
+                   dedup_patients: bool = True, ds_override: Optional[RawDataset] = None):
     """Resumable experiment runner: one pickle per outer split; skips finished splits.
 
     When `use_eval_partition=True`, restricts evaluation strictly to the 80% eval partition
@@ -2325,9 +2422,12 @@ def run_experiment(tag: str, datasets: List[str], cfg: Config, alphas: List[floa
     effective_jobs = 1 if dev.type == "cuda" else n_jobs
     jobs = []
     for key in datasets:
-        ds = load_raw(key, data_dir, dedup_patients=dedup_patients)
-        if use_eval_partition:
-            _, ds, _, _ = split_dev_eval(ds, dev_frac=dev_frac)
+        if ds_override is not None:
+            ds = ds_override
+        else:
+            ds = load_raw(key, data_dir, dedup_patients=dedup_patients)
+            if use_eval_partition:
+                _, ds, _, _ = split_dev_eval(ds, dev_frac=dev_frac)
         d_out = os.path.join(out_dir, tag, key)
         os.makedirs(d_out, exist_ok=True)
         split_gen = iter_loso_splits(ds, cfg) if loso else iter_splits(ds, cfg)
