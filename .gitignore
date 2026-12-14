@@ -1,10 +1,28 @@
-data/
-results/
-results_v2/
-_archive/
+# Python & Jupyter caches
 __pycache__/
-*.pyc
-*.pkl
-*.zip
-.ipynb_checkpoints/
+*.py[cod]
 .pytest_cache/
+.ipynb_checkpoints/
+
+# Raw datasets (users download from UCI/Kaggle per README)
+data/
+uci_heart/
+stroke_prediction/
+pima_indians_diabetes/
+breast_cancer_wisconsin/
+chronic_kidney_disease/
+
+# Legacy scratch files & heavy raw artifacts
+*_v9.py
+v8_results/
+pilot_sgd_lr.py
+build_paper.py
+reproducibility_bundle_ijcnn2027.zip
+
+# Keep results_v2 summaries/figures/macros; ignore heavy raw split pickles/caches
+results_v2/*
+!results_v2/csv/
+!results_v2/tables/
+!results_v2/figures/
+!results_v2/numbers.tex
+!results_v2/paper_numbers.json

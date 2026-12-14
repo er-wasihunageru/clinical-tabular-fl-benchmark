@@ -1,0 +1,8 @@
+Dataset,Label,Partition,InitialRecords,FinalRecords,DevRecords,EvalRecords,RawFeatures,EncodedDim,Positives,PositivePct,Prevalence,MissingCells,File,MD5
+heart_4site,UCI Heart (4-Site),Natural (4 hospitals),920,920,184,736,13,20,509,55.33,0.5532608695652174,1932,"processed.{cleveland,hungarian,switzerland,va}.data",cleveland:2d91a8ff69cfd9616aa47b59d6f843db; hungarian:22e96bee155b5973568101c93b3705f6; switzerland:9a87f7577310b3917730d06ba9349e20; va:4249d03ca7711e84f4444768c9426170
+diabetes_130,UCI Diabetes 130-US,Dirichlet (K=5),101766,69990,13998,55992,25,74,6285,8.98,0.08979854264894985,3449,diabetic_data.csv,502f0cc004e4cf71536ec2e61596e42f
+cdc_diabetes,CDC BRFSS Diabetes,Dirichlet (K=5),253680,253680,50736,202944,21,21,35346,13.93,0.13933301797540207,0,cdc_diabetes_health_indicators.csv,29f1865d1b050fd022efc8b8b5411f9b
+stroke,Stroke,Dirichlet (K=5),5110,5109,1022,4087,10,17,249,4.87,0.04873752201996477,201,healthcare-dataset-stroke-data.csv,3f25a4c2f2963d969e1a156c08968577
+pima,PIMA,Dirichlet (K=5),768,768,154,614,8,8,268,34.9,0.3489583333333333,652,pima-indians-diabetes.data.csv,56a8d8ae619fcc223941e54f361b8406
+breast_cancer,Breast Cancer,Dirichlet (K=5),569,569,114,455,30,30,212,37.26,0.37258347978910367,0,wdbc.data,c6dd5a2909808f3a901cf00cfd8dfff0
+kidney,CKD,Dirichlet (K=5),400,400,80,320,24,24,250,62.5,0.625,1012,chronic_kidney_disease.csv,31313169d4228675504740f661237a84
