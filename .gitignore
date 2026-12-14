@@ -1,0 +1,10 @@
+data/
+results/
+results_v2/
+_archive/
+__pycache__/
+*.pyc
+*.pkl
+*.zip
+.ipynb_checkpoints/
+.pytest_cache/

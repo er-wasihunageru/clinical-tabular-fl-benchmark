@@ -1,0 +1,68 @@
+# Analysis Plan (v2): Leakage-Controlled Evaluation of Federated Learning for Clinical Tabular Prediction
+
+* **Date Finalized (prior to all `results_v2/` runs):** 9 December 2026
+* **Target Venue:** IEEE/INNS IJCNN 2027 (6 pages including figures, tables, and references; US Letter)
+* **Output Directory:** `results_v2/` (clean directory; zero legacy rows from earlier runs)
+* **Hardware Target:** NVIDIA RTX A400 GPU (`fp32` deterministic execution verified by CUDA determinism unit tests) + 24-thread CPU workers for small tables
+
+## 1. Datasets, Cleaning, and Record-Disjoint Split Protocol
+
+All raw datasets are verified by MD5 checksum. Categorical vocabularies are fixed constants from published data dictionaries (zero encoding statistics learned from data).
+
+* **Primary Datasets:**
+  1. **UCI Heart Disease (4-Site Natural Federation, $N = 920$):** Cleveland, Hungarian, Switzerland, VA Long Beach; nominal variables (`cp`, `restecg`, `thal`) one-hot encoded ($d = 20$); natural $K = 4$ hospital partition.
+  2. **UCI Diabetes 130-US ($N = 69{,}990$):** 30-day readmission (`<30`); expired/hospice discharges excluded; deduplicated to first encounter per `patient_nbr` ($d = 74$); Dirichlet $K = 5, \alpha = 0.5$.
+  3. **CDC BRFSS Diabetes ($N = 253{,}680$):** Binary target `Diabetes_binary`; distinct survey respondents retained ($d = 21$); Dirichlet $K = 5, \alpha = 0.5$.
+  4. **Stroke Prediction ($N = 5{,}109$, $4.87\%$ positive):** Extreme-imbalance stress test (`id` and `gender == "Other"` removed; $d = 17$); Dirichlet $K = 5, \alpha = 0.5$.
+* **Secondary / Sanity-Check Datasets:** PIMA ($N = 768$, impossible zeros recoded as missing), Wisconsin Breast Cancer ($N = 569$), UCI CKD ($N = 400$).
+* **Strict Record-Disjoint Tuning Partition:** Before any cross-validation, each dataset is partitioned once (seed `20261209`, stratified on `(site, y)` for `heart_4site` and on `y` otherwise) into:
+  * **Development Partition (`20%` of records):** Used exclusively for hyperparameter search (`tune_dev.py`).
+  * **Evaluation Partition (`80%` of records):** Used exclusively for outer cross-validation (`J = 50` splits on small/natural tables; `J = 25` splits on large tables; seeds `{42, 52, 62, 72, 82}`).
+  * Enforced by unit test: zero overlap between development and evaluation record indices.
+
+## 2. Hyperparameter Tuning (Equal-Budget, Widened Grids, Loss Included)
+
+* Every neural FL model, centralized MLP, classical baseline, and `FedXGBoost` receives an equal tuning budget on the `20%` development partition maximizing pooled validation PR-AUC.
+* Loss/class-weighting (`bce` vs. `wbce` for neural models; `class_weight` for LR/RF; `scale_pos_weight` for XGBoost/FedXGBoost) is included inside every tuning grid so no model family is structurally confounded.
+* Grids are widened relative to v1 (`lr`, `weight_decay`, `C`, `learning_rate`, `fedprox_mu`, `sgd_lr` with/without clipping) to avoid boundary truncation; any remaining boundary optimum is explicitly reported.
+
+## 3. Metrics, Calibration Arms, and Local-Only Scoring
+
+* **Primary Metrics:** PR-AUC, ROC-AUC, and MCC (unified validation-MCC threshold rule across all datasets/models; ties toward `0.5`).
+* **Calibration Comparison (Unconfounded):** Evaluate `{weighted (wbce), unweighted (bce)} x {raw, validation-fitted Platt/temperature recalibrated}` for `CentralizedMLP-Parity`, `FedAvg`, and remaining FL learners alongside `LR-Parity`, `XGBoost-Parity`, and `FedXGBoost`. Report Brier score, 10-bin ECE, calibration slope, and calibration intercept.
+* **Local-Only Evaluation (Dual Scoring):** Score every client's local-only model on both:
+  1. The **pooled outer test fold** (`LocalOnly-Mean`, `LocalOnly-Weighted`), and
+  2. The **site-specific test subset** (each hospital's own held-out test records on 4-site Heart; matched class-conditional client test partitions on Dirichlet datasets), paired directly against federated and centralized parity models on those exact site-specific records.
+
+## 4. Confirmatory Inference, Equivalence Margins, and Controls
+
+* **Confirmatory Holm Family (8 contrasts per dataset x 2 primary metrics = 64 primary contrasts; all rows reported in repository):**
+  1. `CentralizedMLP-Parity` vs. `FedAvg`
+  2. `FedAvg` vs. `LocalOnly-Weighted` (pooled & site-specific)
+  3. `FedProx` vs. `FedAvg`
+  4. `FedAdam` vs. `FedAvg`
+  5. `FedNova` vs. `FedAvg`
+  6. `SCAFFOLD` vs. `FedAvg-SGD`
+  7. `FedXGBoost` vs. `FedAvg`
+  8. `XGBoost-Parity` vs. `FedXGBoost`
+* **Multiplicity:** Nadeau--Bengio corrected resampled $t$-tests ($n_{\text{test}}/n_{\text{train}} = 0.25$) with Holm adjustment applied to both the difference tests and the TOST equivalence tests.
+* **Equivalence Margins & Sensitivity:** Primary margins ($\pm 0.03$ MCC, $\pm 0.02$ PR-AUC) are anchored to empirical threshold noise and accompanied by a margin sensitivity table ($\pm 0.01, \pm 0.02, \pm 0.03$ and relative $10\%$/$20\%$ of lift over prevalence) plus negative controls (`LocalOnly` on natural Heart; 1-round `FedAvg`) confirming TOST does not declare genuinely inferior learners equivalent.
+
+## 5. Pitfall Ablation & Clean-vs.-Clean Null Control
+
+* **Split Budget:** 50 paired splits on `heart_4site` and `stroke`; 25 paired splits on `diabetes_130` and `cdc_diabetes`. All per-split pitfall results exported to CSV.
+* **Clean-vs.-Clean Null Control:** Re-run the clean pipeline on identical outer splits with fresh training/init seeds; report Spearman $\rho$, Kendall $\tau$, and $P(\text{top-1 flip})$ with split-level paired bootstrap 95% CIs alongside leaky-vs.-clean values.
+* **Pitfalls Evaluated:**
+  * `P1`: Test-fold oracle threshold selection + scaling curve across subsampled $n_{\text{test}} \in \{500, 1\text{k}, 5\text{k}, 20\text{k}\}$ on large cohorts.
+  * `P2`: Preprocessing fitted on all records before splitting.
+  * `P3`: Validation-contaminated preprocessing (fitted on outer train+validation).
+  * `P4`: Checkpoint round/epoch selected on test fold.
+  * `P5`: No patient-level deduplication on `diabetes_130` (repeat encounters across train/test).
+  * `P6`: Hyperparameters tuned on evaluation records instead of the disjoint 20% development partition.
+
+## 6. Exploratory Realism, Scaling & Reproducibility Pipeline
+
+* **4-Site Heart LOSO:** Includes `LR`, `RF`, `XGB`, `TabPFN-v2`, `LocalOnly`, and FL models with per-site rows.
+* **Scaling & Skew Sweeps:** $K \in \{5, 10, 20\}$, $f = 0.5$ partial participation, and $\alpha \in \{0.1, 0.5, 1.0\}$ with 95% CIs on both `diabetes_130` and `cdc_diabetes`.
+* **FedXGBoost IID Sanity Check:** Unit test verifying horizontal `FedXGBoost` closely tracks centralized `XGBoost` on an IID partition.
+* **Automated Numbers Pipeline:** All manuscript numbers generated into `paper_ijcnn2027/numbers.tex` from `results_v2/paper_numbers.json` and audited by `test_fedbench.py`.
