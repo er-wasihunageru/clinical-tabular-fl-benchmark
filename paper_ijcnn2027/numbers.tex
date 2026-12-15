@@ -84,6 +84,10 @@
 \newcommand{\numCIStrokePRAUCFedXGBoostVsFedAvg}{[-0.015, +0.076]}
 \newcommand{\numCIStrokePRAUCSCAFFOLDVsFedAvgSGD}{[-0.047, +0.039]}
 \newcommand{\numCIStrokePRAUCXGBoostParityVsFedXGBoost}{[-0.037, +0.043]}
+\newcommand{\numCalBrfssUnweightedCentECEMax}{0.013}
+\newcommand{\numCalBrfssUnweightedCentECEMin}{0.006}
+\newcommand{\numCalBrfssUnweightedFLECEMax}{0.062}
+\newcommand{\numCalBrfssUnweightedFLECEMin}{0.032}
 \newcommand{\numCalBrierCdcDiabetesUnweightedBceCentralizedMLPParity}{0.097}
 \newcommand{\numCalBrierCdcDiabetesUnweightedBceFedAdam}{0.105}
 \newcommand{\numCalBrierCdcDiabetesUnweightedBceFedAvg}{0.105}
@@ -462,6 +466,11 @@
 \newcommand{\numCalMCCRawStrokeWeightedWbceRandomForestParity}{0.232}
 \newcommand{\numCalMCCRawStrokeWeightedWbceSCAFFOLD}{0.190}
 \newcommand{\numCalMCCRawStrokeWeightedWbceXGBoostParity}{0.241}
+\newcommand{\numCalPlattECEMax}{0.014}
+\newcommand{\numCalPlattECEMin}{0.003}
+\newcommand{\numCalPlattMaxMCCDelta}{0.004}
+\newcommand{\numCalPlattSlopeMax}{1.00}
+\newcommand{\numCalPlattSlopeMin}{0.96}
 \newcommand{\numCalSlopePlattCdcDiabetesUnweightedBceCentralizedMLPParity}{0.99}
 \newcommand{\numCalSlopePlattCdcDiabetesUnweightedBceFedAdam}{0.99}
 \newcommand{\numCalSlopePlattCdcDiabetesUnweightedBceFedAvg}{0.99}
@@ -516,6 +525,10 @@
 \newcommand{\numCalSlopePlattStrokeWeightedWbceRandomForestParity}{0.95}
 \newcommand{\numCalSlopePlattStrokeWeightedWbceSCAFFOLD}{0.85}
 \newcommand{\numCalSlopePlattStrokeWeightedWbceXGBoostParity}{0.98}
+\newcommand{\numCalStrokeWeightedECEMax}{0.32}
+\newcommand{\numCalStrokeWeightedECEMin}{0.11}
+\newcommand{\numCalWeightedRawECEMax}{0.40}
+\newcommand{\numCalWeightedRawECEMin}{0.21}
 \newcommand{\numCdcDiabetesAdaptiveFedProxBrier}{0.104}
 \newcommand{\numCdcDiabetesAdaptiveFedProxBrierCal}{0.097}
 \newcommand{\numCdcDiabetesAdaptiveFedProxECE}{0.053}
@@ -1247,6 +1260,8 @@
 \newcommand{\numLosoMCCSDLocalOnlyMean}{0.151}
 \newcommand{\numLosoMCCSDLocalOnlyWeighted}{0.169}
 \newcommand{\numLosoMCCSDLogisticRegressionParity}{0.171}
+\newcommand{\numLosoMCCSDMax}{0.24}
+\newcommand{\numLosoMCCSDMin}{0.13}
 \newcommand{\numLosoMCCSDRandomForestParity}{0.146}
 \newcommand{\numLosoMCCSDSCAFFOLD}{0.176}
 \newcommand{\numLosoMCCSDTabPFNVTwoParity}{0.132}
@@ -1273,6 +1288,8 @@
 \newcommand{\numLosoPRSDLocalOnlyMean}{0.113}
 \newcommand{\numLosoPRSDLocalOnlyWeighted}{0.100}
 \newcommand{\numLosoPRSDLogisticRegressionParity}{0.070}
+\newcommand{\numLosoPRSDMax}{0.11}
+\newcommand{\numLosoPRSDMin}{0.06}
 \newcommand{\numLosoPRSDRandomForestParity}{0.075}
 \newcommand{\numLosoPRSDSCAFFOLD}{0.093}
 \newcommand{\numLosoPRSDTabPFNVTwoParity}{0.084}
@@ -1612,6 +1629,66 @@
 \newcommand{\numMLPRopeStrokeMatchedWbcePRAUCFedProxVsFedAvg}{0.236}
 \newcommand{\numMLPRopeStrokeMatchedWbcePRAUCSCAFFOLDVsFedAvgSGD}{0.576}
 \newcommand{\numMLPRopeStrokeMatchedWbcePRAUCXGBoostParityVsFedXGBoost}{0.452}
+\newcommand{\numMLPTostCdcDiabetesMatchedBceMCCCentralizedMLPParityVsFedAvg}{$<0.001$}
+\newcommand{\numMLPTostCdcDiabetesMatchedBceMCCFedAdamVsFedAvg}{$<0.001$}
+\newcommand{\numMLPTostCdcDiabetesMatchedBceMCCFedProxVsFedAvg}{$<0.001$}
+\newcommand{\numMLPTostCdcDiabetesMatchedBceMCCSCAFFOLDVsFedAvgSGD}{$<0.001$}
+\newcommand{\numMLPTostCdcDiabetesMatchedBceMCCXGBoostParityVsFedXGBoost}{$<0.001$}
+\newcommand{\numMLPTostCdcDiabetesMatchedBcePRAUCCentralizedMLPParityVsFedAvg}{$<0.001$}
+\newcommand{\numMLPTostCdcDiabetesMatchedBcePRAUCFedAdamVsFedAvg}{$<0.001$}
+\newcommand{\numMLPTostCdcDiabetesMatchedBcePRAUCFedProxVsFedAvg}{$<0.001$}
+\newcommand{\numMLPTostCdcDiabetesMatchedBcePRAUCSCAFFOLDVsFedAvgSGD}{$<0.001$}
+\newcommand{\numMLPTostCdcDiabetesMatchedBcePRAUCXGBoostParityVsFedXGBoost}{0.016}
+\newcommand{\numMLPTostCdcDiabetesMatchedWbceMCCCentralizedMLPParityVsFedAvg}{$<0.001$}
+\newcommand{\numMLPTostCdcDiabetesMatchedWbceMCCFedAdamVsFedAvg}{$<0.001$}
+\newcommand{\numMLPTostCdcDiabetesMatchedWbceMCCFedProxVsFedAvg}{$<0.001$}
+\newcommand{\numMLPTostCdcDiabetesMatchedWbceMCCSCAFFOLDVsFedAvgSGD}{$<0.001$}
+\newcommand{\numMLPTostCdcDiabetesMatchedWbceMCCXGBoostParityVsFedXGBoost}{0.040}
+\newcommand{\numMLPTostCdcDiabetesMatchedWbcePRAUCCentralizedMLPParityVsFedAvg}{0.003}
+\newcommand{\numMLPTostCdcDiabetesMatchedWbcePRAUCFedAdamVsFedAvg}{$<0.001$}
+\newcommand{\numMLPTostCdcDiabetesMatchedWbcePRAUCFedProxVsFedAvg}{$<0.001$}
+\newcommand{\numMLPTostCdcDiabetesMatchedWbcePRAUCSCAFFOLDVsFedAvgSGD}{$<0.001$}
+\newcommand{\numMLPTostCdcDiabetesMatchedWbcePRAUCXGBoostParityVsFedXGBoost}{0.461}
+\newcommand{\numMLPTostDiabetesOneThreeZeroMatchedBceMCCCentralizedMLPParityVsFedAvg}{0.028}
+\newcommand{\numMLPTostDiabetesOneThreeZeroMatchedBceMCCFedAdamVsFedAvg}{0.357}
+\newcommand{\numMLPTostDiabetesOneThreeZeroMatchedBceMCCFedProxVsFedAvg}{$<0.001$}
+\newcommand{\numMLPTostDiabetesOneThreeZeroMatchedBceMCCXGBoostParityVsFedXGBoost}{$<0.001$}
+\newcommand{\numMLPTostDiabetesOneThreeZeroMatchedBcePRAUCCentralizedMLPParityVsFedAvg}{$<0.001$}
+\newcommand{\numMLPTostDiabetesOneThreeZeroMatchedBcePRAUCFedAdamVsFedAvg}{$<0.001$}
+\newcommand{\numMLPTostDiabetesOneThreeZeroMatchedBcePRAUCFedProxVsFedAvg}{$<0.001$}
+\newcommand{\numMLPTostDiabetesOneThreeZeroMatchedBcePRAUCXGBoostParityVsFedXGBoost}{0.007}
+\newcommand{\numMLPTostDiabetesOneThreeZeroMatchedWbceMCCCentralizedMLPParityVsFedAvg}{0.110}
+\newcommand{\numMLPTostDiabetesOneThreeZeroMatchedWbceMCCFedAdamVsFedAvg}{$<0.001$}
+\newcommand{\numMLPTostDiabetesOneThreeZeroMatchedWbceMCCFedProxVsFedAvg}{$<0.001$}
+\newcommand{\numMLPTostDiabetesOneThreeZeroMatchedWbceMCCXGBoostParityVsFedXGBoost}{0.069}
+\newcommand{\numMLPTostDiabetesOneThreeZeroMatchedWbcePRAUCCentralizedMLPParityVsFedAvg}{0.032}
+\newcommand{\numMLPTostDiabetesOneThreeZeroMatchedWbcePRAUCFedAdamVsFedAvg}{$<0.001$}
+\newcommand{\numMLPTostDiabetesOneThreeZeroMatchedWbcePRAUCFedProxVsFedAvg}{$<0.001$}
+\newcommand{\numMLPTostDiabetesOneThreeZeroMatchedWbcePRAUCXGBoostParityVsFedXGBoost}{0.698}
+\newcommand{\numMLPTostHeartFoursiteMatchedBceMCCCentralizedMLPParityVsFedAvg}{0.219}
+\newcommand{\numMLPTostHeartFoursiteMatchedBceMCCFedAdamVsFedAvg}{0.197}
+\newcommand{\numMLPTostHeartFoursiteMatchedBceMCCFedAvgVsLocalOnlyWeighted}{1.000}
+\newcommand{\numMLPTostHeartFoursiteMatchedBceMCCFedProxVsFedAvg}{0.253}
+\newcommand{\numMLPTostHeartFoursiteMatchedBceMCCSCAFFOLDVsFedAvgSGD}{0.157}
+\newcommand{\numMLPTostHeartFoursiteMatchedBceMCCXGBoostParityVsFedXGBoost}{0.850}
+\newcommand{\numMLPTostHeartFoursiteMatchedBcePRAUCCentralizedMLPParityVsFedAvg}{0.006}
+\newcommand{\numMLPTostHeartFoursiteMatchedBcePRAUCFedAdamVsFedAvg}{0.009}
+\newcommand{\numMLPTostHeartFoursiteMatchedBcePRAUCFedAvgVsLocalOnlyWeighted}{1.000}
+\newcommand{\numMLPTostHeartFoursiteMatchedBcePRAUCFedProxVsFedAvg}{0.006}
+\newcommand{\numMLPTostHeartFoursiteMatchedBcePRAUCSCAFFOLDVsFedAvgSGD}{0.004}
+\newcommand{\numMLPTostHeartFoursiteMatchedBcePRAUCXGBoostParityVsFedXGBoost}{0.716}
+\newcommand{\numMLPTostHeartFoursiteMatchedWbceMCCCentralizedMLPParityVsFedAvg}{0.474}
+\newcommand{\numMLPTostHeartFoursiteMatchedWbceMCCFedAdamVsFedAvg}{0.227}
+\newcommand{\numMLPTostHeartFoursiteMatchedWbceMCCFedAvgVsLocalOnlyWeighted}{1.000}
+\newcommand{\numMLPTostHeartFoursiteMatchedWbceMCCFedProxVsFedAvg}{0.182}
+\newcommand{\numMLPTostHeartFoursiteMatchedWbceMCCSCAFFOLDVsFedAvgSGD}{0.181}
+\newcommand{\numMLPTostHeartFoursiteMatchedWbceMCCXGBoostParityVsFedXGBoost}{0.753}
+\newcommand{\numMLPTostHeartFoursiteMatchedWbcePRAUCCentralizedMLPParityVsFedAvg}{0.007}
+\newcommand{\numMLPTostHeartFoursiteMatchedWbcePRAUCFedAdamVsFedAvg}{0.043}
+\newcommand{\numMLPTostHeartFoursiteMatchedWbcePRAUCFedAvgVsLocalOnlyWeighted}{1.000}
+\newcommand{\numMLPTostHeartFoursiteMatchedWbcePRAUCFedProxVsFedAvg}{0.006}
+\newcommand{\numMLPTostHeartFoursiteMatchedWbcePRAUCSCAFFOLDVsFedAvgSGD}{$<0.001$}
+\newcommand{\numMLPTostHeartFoursiteMatchedWbcePRAUCXGBoostParityVsFedXGBoost}{0.594}
 \newcommand{\numMLPTostHolmCdcDiabetesMatchedBceMCCCentralizedMLPParityVsFedAvg}{$<0.001$}
 \newcommand{\numMLPTostHolmCdcDiabetesMatchedBceMCCFedAdamVsFedAvg}{$<0.001$}
 \newcommand{\numMLPTostHolmCdcDiabetesMatchedBceMCCFedProxVsFedAvg}{$<0.001$}
@@ -1690,6 +1767,24 @@
 \newcommand{\numMLPTostHolmStrokeMatchedWbcePRAUCFedProxVsFedAvg}{1.000}
 \newcommand{\numMLPTostHolmStrokeMatchedWbcePRAUCSCAFFOLDVsFedAvgSGD}{1.000}
 \newcommand{\numMLPTostHolmStrokeMatchedWbcePRAUCXGBoostParityVsFedXGBoost}{1.000}
+\newcommand{\numMLPTostStrokeMatchedBceMCCCentralizedMLPParityVsFedAvg}{0.494}
+\newcommand{\numMLPTostStrokeMatchedBceMCCFedAdamVsFedAvg}{0.260}
+\newcommand{\numMLPTostStrokeMatchedBceMCCFedProxVsFedAvg}{0.709}
+\newcommand{\numMLPTostStrokeMatchedBceMCCXGBoostParityVsFedXGBoost}{0.490}
+\newcommand{\numMLPTostStrokeMatchedBcePRAUCCentralizedMLPParityVsFedAvg}{0.448}
+\newcommand{\numMLPTostStrokeMatchedBcePRAUCFedAdamVsFedAvg}{0.268}
+\newcommand{\numMLPTostStrokeMatchedBcePRAUCFedProxVsFedAvg}{0.644}
+\newcommand{\numMLPTostStrokeMatchedBcePRAUCXGBoostParityVsFedXGBoost}{0.426}
+\newcommand{\numMLPTostStrokeMatchedWbceMCCCentralizedMLPParityVsFedAvg}{0.790}
+\newcommand{\numMLPTostStrokeMatchedWbceMCCFedAdamVsFedAvg}{0.513}
+\newcommand{\numMLPTostStrokeMatchedWbceMCCFedProxVsFedAvg}{0.573}
+\newcommand{\numMLPTostStrokeMatchedWbceMCCSCAFFOLDVsFedAvgSGD}{0.493}
+\newcommand{\numMLPTostStrokeMatchedWbceMCCXGBoostParityVsFedXGBoost}{0.621}
+\newcommand{\numMLPTostStrokeMatchedWbcePRAUCCentralizedMLPParityVsFedAvg}{0.628}
+\newcommand{\numMLPTostStrokeMatchedWbcePRAUCFedAdamVsFedAvg}{0.452}
+\newcommand{\numMLPTostStrokeMatchedWbcePRAUCFedProxVsFedAvg}{0.753}
+\newcommand{\numMLPTostStrokeMatchedWbcePRAUCSCAFFOLDVsFedAvgSGD}{0.261}
+\newcommand{\numMLPTostStrokeMatchedWbcePRAUCXGBoostParityVsFedXGBoost}{0.453}
 \newcommand{\numNBreastCancer}{569}
 \newcommand{\numNCCICdcDiabetesMCCCMLPVsFedAvgOneRound}{[+0.013, +0.076]}
 \newcommand{\numNCCICdcDiabetesPRAUCCMLPVsFedAvgOneRound}{[+0.026, +0.113]}
@@ -1745,6 +1840,7 @@
 \newcommand{\numNStroke}{5{,}109}
 \newcommand{\numNegCtrlCount}{8}
 \newcommand{\numNegCtrlMinPTost}{0.253}
+\newcommand{\numOptLargeMaxPTostHolm}{0.007}
 \newcommand{\numPFiveFedAvgCIMCC}{[-0.001, +0.061]}
 \newcommand{\numPFiveFedAvgCIPRAUC}{[+0.033, +0.074]}
 \newcommand{\numPFiveFedAvgDeltaMCC}{+0.030}
@@ -2118,6 +2214,7 @@
 \newcommand{\numPitCIStrokePitfallPThreePrepTrainvalPRAUC}{[-0.003, +0.000]}
 \newcommand{\numPitCIStrokePitfallPTwoPrepAllMCC}{[-0.004, +0.006]}
 \newcommand{\numPitCIStrokePitfallPTwoPrepAllPRAUC}{[-0.002, +0.001]}
+\newcommand{\numPitCleanNullMaxAbs}{0.002}
 \newcommand{\numPitFlipCdcDiabetesCleanNullMCC}{21\%}
 \newcommand{\numPitFlipCdcDiabetesCleanNullPRAUC}{0\%}
 \newcommand{\numPitFlipCdcDiabetesPitfallPAllLeakyMCC}{33\%}
@@ -2286,6 +2383,9 @@
 \newcommand{\numPitNBCIStrokePitfallPThreePrepTrainvalPRAUC}{[-0.007, +0.004]}
 \newcommand{\numPitNBCIStrokePitfallPTwoPrepAllMCC}{[-0.020, +0.021]}
 \newcommand{\numPitNBCIStrokePitfallPTwoPrepAllPRAUC}{[-0.006, +0.005]}
+\newcommand{\numPitPSixMCCMax}{0.008}
+\newcommand{\numPitPSixMCCMin}{+0.001}
+\newcommand{\numPitPrepMaxAbs}{0.002}
 \newcommand{\numPitRhoCdcDiabetesCleanNullMCC}{0.93}
 \newcommand{\numPitRhoCdcDiabetesCleanNullPRAUC}{1.00}
 \newcommand{\numPitRhoCdcDiabetesPitfallPAllLeakyMCC}{0.94}
@@ -2461,6 +2561,7 @@
 \newcommand{\numPrevKidney}{62.50\%}
 \newcommand{\numPrevPima}{34.90\%}
 \newcommand{\numPrevStroke}{4.87\%}
+\newcommand{\numRealBrfssModMaxPTost}{0.0001}
 \newcommand{\numRealCICdcDiabetesKFiveFOneZeroAOneZeroMCC}{[-0.003, +0.004]}
 \newcommand{\numRealCICdcDiabetesKFiveFOneZeroAOneZeroPRAUC}{[-0.001, +0.003]}
 \newcommand{\numRealCICdcDiabetesKFiveFOneZeroAZeroFiveMCC}{[-0.004, +0.010]}
@@ -2916,6 +3017,8 @@
 \newcommand{\numSiteDeltaFedAvgLocalHeartFoursitePRAUC}{+0.009}
 \newcommand{\numSiteDeltaFedAvgLocalStrokeMCC}{+0.026}
 \newcommand{\numSiteDeltaFedAvgLocalStrokePRAUC}{-0.006}
+\newcommand{\numSiteLargeMaxAbsDelta}{0.008}
+\newcommand{\numSiteLargeMinPRope}{0.990}
 \newcommand{\numSitePHolmFedAvgLocalCdcDiabetesMCC}{0.785}
 \newcommand{\numSitePHolmFedAvgLocalCdcDiabetesPRAUC}{0.081}
 \newcommand{\numSitePHolmFedAvgLocalDiabetesOneThreeZeroMCC}{0.534}
@@ -3059,3 +3162,5 @@
 \newcommand{\numTopTwoGapCMLPKidney}{0.0030}
 \newcommand{\numTopTwoGapCMLPPima}{0.0005}
 \newcommand{\numTopTwoGapCMLPStroke}{0.0225}
+\newcommand{\numXGBLargeMaxPTostHolm}{0.032}
+\newcommand{\numXGBLargeMinPRope}{0.984}

@@ -1335,6 +1335,103 @@ def export_numbers_and_macros(ds_df: pd.DataFrame, main_sum: pd.DataFrame, stats
                 put(f"numPFiveFedAvgDelta{_tex_safe_key(met)}", f"{r['Delta']:+.3f}")
                 put(f"numPFiveFedAvgCI{_tex_safe_key(met)}", f"[{r['CI95_low']:+.3f}, {r['CI95_high']:+.3f}]")
 
+    # --- Phase-1 summary/range macros (T16: eliminate hand-typed result decimals) ---
+    cal_path = os.path.join(csv_dir, "calibration_arms_summary.csv")
+    if os.path.exists(cal_path):
+        cdf = pd.read_csv(cal_path)
+        tab3_models = ["CentralizedMLP-Parity", "FedAvg", "LogisticRegression-Parity", "XGBoost-Parity", "FedXGBoost"]
+        fl_models = ["FedAvg", "FedProx", "FedAdam", "SCAFFOLD", "FedXGBoost"]
+        cent_models = ["CentralizedMLP-Parity", "LogisticRegression-Parity", "RandomForest-Parity", "XGBoost-Parity"]
+        w_lg = cdf[(cdf["Dataset"].isin(["diabetes_130", "cdc_diabetes"])) & (cdf["Arm"] == "weighted_wbce") & (cdf["Model"].isin(tab3_models))]
+        if len(w_lg):
+            put("numCalWeightedRawECEMin", f"{w_lg['ECE_mean'].min():.2f}")
+            put("numCalWeightedRawECEMax", f"{w_lg['ECE_mean'].max():.2f}")
+            put("numCalPlattECEMin", f"{w_lg['ECE_Cal_mean'].min():.3f}")
+            put("numCalPlattECEMax", f"{w_lg['ECE_Cal_mean'].max():.3f}")
+            put("numCalPlattSlopeMin", f"{w_lg['CalSlope_Cal_mean'].min():.2f}")
+            put("numCalPlattSlopeMax", f"{w_lg['CalSlope_Cal_mean'].max():.2f}")
+            put("numCalPlattMaxMCCDelta", f"{(w_lg['MCC_Cal_mean'] - w_lg['MCC_mean']).abs().max():.3f}")
+        w_st = cdf[(cdf["Dataset"] == "stroke") & (cdf["Arm"] == "weighted_wbce") & (cdf["Model"].isin(tab3_models))]
+        if len(w_st):
+            put("numCalStrokeWeightedECEMin", f"{w_st['ECE_mean'].min():.2f}")
+            put("numCalStrokeWeightedECEMax", f"{w_st['ECE_mean'].max():.2f}")
+        u_br_fl = cdf[(cdf["Dataset"] == "cdc_diabetes") & (cdf["Arm"] == "unweighted_bce") & (cdf["Model"].isin(fl_models))]
+        u_br_ce = cdf[(cdf["Dataset"] == "cdc_diabetes") & (cdf["Arm"] == "unweighted_bce") & (cdf["Model"].isin(cent_models))]
+        if len(u_br_fl) and len(u_br_ce):
+            put("numCalBrfssUnweightedFLECEMin", f"{u_br_fl['ECE_mean'].min():.3f}")
+            put("numCalBrfssUnweightedFLECEMax", f"{u_br_fl['ECE_mean'].max():.3f}")
+            put("numCalBrfssUnweightedCentECEMin", f"{u_br_ce['ECE_mean'].min():.3f}")
+            put("numCalBrfssUnweightedCentECEMax", f"{u_br_ce['ECE_mean'].max():.3f}")
+
+    st_path = os.path.join(csv_dir, "stats_main_paired.csv")
+    if os.path.exists(st_path):
+        sdf = pd.read_csv(st_path)
+        opt_pairs = [
+            ("FedProx", "FedAvg"), ("FedAdam", "FedAvg"), ("FedNova", "FedAvg"),
+            ("SCAFFOLD", "FedAvg-SGD"), ("FedXGBoost", "FedAvg"),
+        ]
+        opt_mask = sdf["Dataset"].isin(["diabetes_130", "cdc_diabetes"]) & (sdf["Metric"] == "PR_AUC") & (
+            sdf.apply(lambda r: (r["A"], r["B"]) in opt_pairs, axis=1)
+        )
+        if opt_mask.any():
+            put("numOptLargeMaxPTostHolm", _fmt_p(float(sdf.loc[opt_mask, "p_tost_holm"].max())))
+        xgb_lg = sdf[sdf["Dataset"].isin(["diabetes_130", "cdc_diabetes"]) & (sdf["Metric"] == "PR_AUC") & (sdf["A"] == "XGBoost-Parity") & (sdf["B"] == "FedXGBoost")]
+        if len(xgb_lg):
+            put("numXGBLargeMaxPTostHolm", _fmt_p(float(xgb_lg["p_tost_holm"].max())))
+            put("numXGBLargeMinPRope", f"{xgb_lg['P_ROPE'].min():.3f}")
+
+    site_p_path = os.path.join(csv_dir, "site_eval_paired.csv")
+    if os.path.exists(site_p_path):
+        sp = pd.read_csv(site_p_path)
+        sp_lg = sp[(sp["Dataset"].isin(["diabetes_130", "cdc_diabetes"])) & (sp["A"] == "FedAvg") & (sp["Metric"].isin(["PR_AUC", "MCC"]))]
+        if len(sp_lg):
+            put("numSiteLargeMaxAbsDelta", f"{sp_lg['MeanDiff'].abs().max():.3f}")
+            put("numSiteLargeMinPRope", f"{sp_lg['P_ROPE'].min():.3f}")
+
+    loso_path = os.path.join(csv_dir, "loso_summary_heart_4site.csv")
+    if os.path.exists(loso_path):
+        ldf = pd.read_csv(loso_path)
+        put("numLosoPRSDMin", f"{ldf['PR_AUC_sd'].min():.2f}")
+        put("numLosoPRSDMax", f"{ldf['PR_AUC_sd'].max():.2f}")
+        put("numLosoMCCSDMin", f"{ldf['MCC_sd'].min():.2f}")
+        put("numLosoMCCSDMax", f"{ldf['MCC_sd'].max():.2f}")
+
+    rgap_path = os.path.join(csv_dir, "realism_cmlp_fedavg_gaps.csv")
+    if os.path.exists(rgap_path):
+        rdf = pd.read_csv(rgap_path)
+        br_mod = rdf[(rdf["Dataset"] == "cdc_diabetes") & (~rdf["SweepLabel"].str.contains("a=0.1"))]
+        if len(br_mod):
+            put("numRealBrfssModMaxPTost", f"{br_mod['p_tost'].max():.4f}")
+
+    rk_path = os.path.join(csv_dir, "pitfall_rank_shifts.csv")
+    if os.path.exists(rk_path):
+        rk = pd.read_csv(rk_path)
+        rk_pm = rk[rk["Metric"].isin(["MCC", "PR_AUC"])]
+        cn = rk_pm[rk_pm["PresetLabel"].str.contains("Clean-Null")]
+        prp = rk_pm[rk_pm["PresetLabel"].str.contains("P2:|P3:")]
+        p6m = rk[(rk["Metric"] == "MCC") & (rk["PresetLabel"].str.contains("P6:"))]
+        if len(cn):
+            put("numPitCleanNullMaxAbs", f"{cn['MeanInfl'].abs().max():.3f}")
+        if len(prp):
+            put("numPitPrepMaxAbs", f"{prp['MeanInfl'].abs().max():.3f}")
+        if len(p6m):
+            put("numPitPSixMCCMin", f"{p6m['MeanInfl'].min():+.3f}")
+            put("numPitPSixMCCMax", f"{p6m['MeanInfl'].max():.3f}")
+
+    for p5_fn in ("pitfall_p5_no_dedup.csv", "pitfall_p5_diabetes130.csv", "pitfall_p5_repeat_patients.csv"):
+        p5_nd_path = os.path.join(csv_dir, p5_fn)
+        if os.path.exists(p5_nd_path):
+            p5nd = pd.read_csv(p5_nd_path)
+            pr_r = p5nd[p5nd["Metric"] == "PR_AUC"]
+            mc_r = p5nd[p5nd["Metric"] == "MCC"]
+            if len(pr_r):
+                put("numPFiveNaivePRAUCMin", f"{pr_r['Delta'].min():+.3f}")
+                put("numPFiveNaivePRAUCMax", f"{pr_r['Delta'].max():.3f}")
+            if len(mc_r):
+                put("numPFiveNaiveMCCMin", f"{mc_r['Delta'].min():+.3f}")
+                put("numPFiveNaiveMCCMax", f"{mc_r['Delta'].max():.3f}")
+            break
+
     p5_same_path = os.path.join(csv_dir, "pitfall_p5_paired_same_cohort.csv")
     if os.path.exists(p5_same_path):
         p5s = pd.read_csv(p5_same_path)
@@ -1364,6 +1461,8 @@ def export_numbers_and_macros(ds_df: pd.DataFrame, main_sum: pd.DataFrame, stats
             put(f"numMLDelta{tag}", f"{r['MeanDiff']:+.3f}")
             put(f"numMLCI{tag}", f"[{r['CI95_low']:+.3f}, {r['CI95_high']:+.3f}]")
             put(f"numMLPHolm{tag}", _fmt_p(float(r["p_holm"])))
+            if "p_tost" in r.index:
+                put(f"numMLPTost{tag}", _fmt_p(float(r["p_tost"])))
             put(f"numMLPTostHolm{tag}", _fmt_p(float(r["p_tost_holm"])))
             put(f"numMLPRope{tag}", f"{r['P_ROPE']:.3f}")
 
