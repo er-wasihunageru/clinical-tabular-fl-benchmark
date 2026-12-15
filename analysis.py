@@ -1355,6 +1355,13 @@ def export_numbers_and_macros(ds_df: pd.DataFrame, main_sum: pd.DataFrame, stats
         if len(w_st):
             put("numCalStrokeWeightedECEMin", f"{w_st['ECE_mean'].min():.2f}")
             put("numCalStrokeWeightedECEMax", f"{w_st['ECE_mean'].max():.2f}")
+        w_st_all = cdf[(cdf["Dataset"] == "stroke") & (cdf["Arm"] == "weighted_wbce")]
+        if len(w_st_all):
+            put("numCalStrokeAllWeightedECEMin", f"{w_st_all['ECE_mean'].min():.3f}")
+            put("numCalStrokeAllWeightedECEMax", f"{w_st_all['ECE_mean'].max():.3f}")
+            put("numCalStrokeAllPlattECEMin", f"{w_st_all['ECE_Cal_mean'].min():.3f}")
+            put("numCalStrokeAllPlattECEMax", f"{w_st_all['ECE_Cal_mean'].max():.3f}")
+            put("numCalStrokeAllPlattMaxMCCDelta", f"{(w_st_all['MCC_Cal_mean'] - w_st_all['MCC_mean']).abs().max():.3f}")
         u_br_fl = cdf[(cdf["Dataset"] == "cdc_diabetes") & (cdf["Arm"] == "unweighted_bce") & (cdf["Model"].isin(fl_models))]
         u_br_ce = cdf[(cdf["Dataset"] == "cdc_diabetes") & (cdf["Arm"] == "unweighted_bce") & (cdf["Model"].isin(cent_models))]
         if len(u_br_fl) and len(u_br_ce):
@@ -1453,6 +1460,19 @@ def export_numbers_and_macros(ds_df: pd.DataFrame, main_sum: pd.DataFrame, stats
                     put(f"numPFiveSamePHolm{tag}", _fmt_p(float(r["p_holm"])))
 
     # 9. T8 Matched-Loss Paired Contrasts (B3)
+    if os.path.exists(os.path.join(csv_dir, "stats_matched_loss_paired.csv")):
+        _ml_br = pd.read_csv(os.path.join(csv_dir, "stats_matched_loss_paired.csv"))
+        _ml_br = _ml_br[
+            (_ml_br["Dataset"] == "cdc_diabetes")
+            & (_ml_br["A"] == "CentralizedMLP-Parity")
+            & (_ml_br["B"] == "FedAvg")
+            & (_ml_br["Metric"].isin(["PR_AUC", "MCC"]))
+        ]
+        if len(_ml_br):
+            _mx = float(_ml_br["p_tost_holm"].max())
+            put("numMLPTostHolmBrfssMatchedMaxFour", f"{_mx:.4f}")
+            put("numMLPTostHolmBrfssMatchedMaxCeil", f"{np.ceil(_mx * 1000.0) / 1000.0:.3f}")
+
     ml_path = os.path.join(csv_dir, "stats_matched_loss_paired.csv")
     if os.path.exists(ml_path):
         mldf = pd.read_csv(ml_path)
@@ -1477,6 +1497,8 @@ def export_numbers_and_macros(ds_df: pd.DataFrame, main_sum: pd.DataFrame, stats
             put(f"numFocCI{tag}", f"[{r['CI95_low']:+.3f}, {r['CI95_high']:+.3f}]")
             put(f"numFocPHolm{tag}", _fmt_p(float(r["p_holm"])))
         foc_res = collect_keys("loss_focal_tuned", out_dir, ("results",))["results"]
+        if len(foc_res):
+            foc_res.to_csv(os.path.join(csv_dir, "focal_tuned_split_level.csv"), index=False)
         if not foc_res.empty:
             for dk in ("stroke", "diabetes_130"):
                 for m_raw in ("CentralizedMLP-Parity", "FedAvg", "FedProx"):

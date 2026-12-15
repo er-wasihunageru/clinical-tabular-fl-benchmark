@@ -46,3 +46,7 @@ All seven cohorts are publicly available from the UCI Machine Learning Repositor
 5. PIMA Indians Diabetes (secondary)
 6. Wisconsin Breast Cancer Diagnostic (secondary)
 7. Chronic Kidney Disease (secondary)
+
+### Reproducibility Notes
+- **Boundary-extension GPU verification (`boundary_extension_audit.csv`):** Re-evaluating the original tuned anchors on CPU (`heart_4site`, `stroke`) reproduces validation PR-AUC to six decimal places (`DeltaValPR = 0.000000`). On CUDA (`diabetes_130`), standalone re-evaluation shows minor cross-run GPU variance (`0.1660` vs. `0.1649` for `CentralizedMLP-Parity`; `0.1629` vs. `0.1611` for `FedAvg`), which does not alter the extension conclusion (every extended candidate lowers validation PR-AUC).
+- **Timezone note for `ANALYSIS_PLAN.md`:** Commits `6dce360` and `3778b6a` carry local timestamps (`2026-12-14 10:56 +05:30` = `05:26 UTC`), preceding the T7--T12 CSV outputs (`12:52--14:24 +05:30` = `07:22--08:54 UTC`).

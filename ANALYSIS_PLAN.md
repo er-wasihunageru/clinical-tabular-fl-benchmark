@@ -1,6 +1,6 @@
 # Analysis Plan (v2): Leakage-Controlled Evaluation of Federated Learning for Clinical Tabular Prediction
 
-* **Date Finalized (prior to all `results_v2/` runs):** 9 December 2026
+* **Date Finalized:** 9 December 2026 (first committed to Git on 14 December 2026, commit `6dce360`)
 * **Target Venue:** IEEE/INNS IJCNN 2027 (6 pages including figures, tables, and references; US Letter)
 * **Output Directory:** `results_v2/` (clean directory; zero legacy rows from earlier runs)
 * **Hardware Target:** NVIDIA RTX A400 GPU (`fp32` deterministic execution verified by CUDA determinism unit tests) + 24-thread CPU workers for small tables
@@ -69,7 +69,7 @@ All raw datasets are verified by MD5 checksum. Categorical vocabularies are fixe
 
 ## 7. Round-3 Sensitivity & Audit Addendum (14 December 2026)
 
-Specified prior to executing Tasks T7--T12 in response to third-round audit findings:
+Sensitivity and audit analyses added after internal review (committed at 14 December 2026 10:56 +05:30 / 05:26 UTC, commit `3778b6a`; T7--T12 outputs generated 12:52--14:24 +05:30 / 07:22--08:54 UTC):
 
 * **T7 (Single-Cohort Paired P5 Redesign):** Evaluate repeat-patient leakage strictly on the single non-deduplicated UCI Diabetes 130-US cohort ($N = 99{,}343$, $11.389\%$ positive), excluding all $13{,}998$ development-partition patients so tuning remains strictly patient-disjoint. Compare patient-grouped 5-fold CV (`StratifiedGroupKFold` by `patient_nbr`, grouped clients & inner val; $0.0\%$ patient overlap) against record-level 5-fold CV (`StratifiedKFold`; repeat patients across train/test) across $J = 25$ splits (`seeds = 42, 52, 62, 72, 82`). Report per-model $\Delta\text{ROC-AUC}$, $\Delta\text{PR-AUC}$, and $\Delta\text{MCC}$ with Nadeau--Bengio 95% CIs, Holm-adjusted $p$-values, and exact patient overlap.
 * **T8 (Selected-Loss Audit & Matched-Loss Contrasts):** Export the manifest-verified selected-loss table across all 7 datasets $\times$ 14 models and run matched-loss (`bce` and `wbce`) paired contrasts for every mismatched neural anchor and `SCAFFOLD` vs. `FedAvg-SGD` pair on Heart ($J = 50$), Stroke ($J = 50$), and CDC BRFSS ($J = 25$).
