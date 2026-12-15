@@ -9,6 +9,18 @@ import fedbench as fb
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(HERE, "data")
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _ensure_datasets_present():
+    """Auto-download public datasets on a fresh clone if data/ is missing."""
+    required = list(fb.DATA_FILES.values()) + list(fb.HEART_SITE_FILES.values())
+    if all(os.path.exists(os.path.join(DATA, fn)) for fn in required):
+        return
+    try:
+        fb.ensure_data(DATA, include_large=True)
+    except Exception:
+        fb.ensure_data(DATA, include_large=False)
 FAST = dataclasses.replace(fb.Config(), rounds=3, local_epochs=1, central_max_epochs=3)
 
 

@@ -16,7 +16,6 @@ chronic_kidney_disease/
 *_v9.py
 v8_results/
 pilot_sgd_lr.py
-build_paper.py
 reproducibility_bundle_ijcnn2027.zip
 
 # Keep results_v2 summaries/figures/macros; ignore heavy raw split pickles/caches
