@@ -10,7 +10,7 @@ Reproducibility bundle for our IJCNN 2027 paper evaluating nine federated learni
 * `run_all_experiments.py` - End-to-end experiment runner across all stages (`main`, `cal_bce`, `cal_wbce`, `pitfalls`, `t7_p5_same`, `t8_matched_loss`, `t11_focal`, `t12_boundary`, `loso`, `realism`).
 * `analysis.py` - Statistical inference (Nadeau-Bengio corrected paired $t$-tests, Holm-adjusted difference and TOST equivalence tests, Bayesian ROPE, P1 minority-count power-law fits), vector figure generation, and automated LaTeX macro export (`numbers.tex`).
 * `test_fedbench.py` - 66-test automated verification suite covering zero-leakage invariants, record parity, optimizer correctness, statistical routines, and manuscript-to-CSV synchronization.
-* `ANALYSIS_PLAN.md` - Pre-specified contrasts, equivalence margins, and protocol addendum.
+* `ANALYSIS_PLAN.md` - Planned contrasts, equivalence margins, and protocol addendum.
 * `results_v2/` - Per-split and summary CSVs (`csv/`), summary tables (`tables/`), TrueType vector figures (`figures/`), `paper_numbers.json`, and auto-generated `numbers.tex` (3,060 macros).
 * `paper_ijcnn2027/` - Camera-ready LaTeX source (`paper.tex`), `references.bib`, `numbers.tex`, synced figures, and compiled PDF.
 
