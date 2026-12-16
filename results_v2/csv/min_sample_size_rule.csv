@@ -1,0 +1,6 @@
+Dataset,EvalRecords_Current,PositivePct,MinorClassPct,Current_CI95_HW,Current_MDE80,Target_MDE80,Req_EvalRecords,Req_TestFold_n,Req_MinorEvents_PerFold
+heart_4site,736,55.33,44.67,0.0638,0.0908,0.03,6742,1348,602
+pima,614,34.9,34.9,0.0915,0.1301,0.03,11549,2310,806
+cdc_diabetes,202944,13.93,13.93,0.0053,0.0076,0.03,12880,2576,359
+diabetes_130,55992,8.98,8.98,0.0229,0.0324,0.03,65240,13048,1172
+stroke,4087,4.87,4.87,0.0846,0.1204,0.03,65788,13158,641

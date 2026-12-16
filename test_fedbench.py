@@ -1645,3 +1645,33 @@ def test_manuscript_tables_match_result_files():
             pages = len(re.findall(rb"/Type\s*/Page\b", raw))
             assert 1 <= pages <= 6, f"{fn} has {pages} pages (exceeds 6-page limit)"
             assert b"/Type3" not in raw, f"Type-3 font detected in {fn}"
+
+
+def test_t13_oos_pima_p1_validation_and_ceiling_controls():
+    """Verify out-of-sample PIMA P1 validation and ceiling-saturated boundary controls."""
+    csv_path = os.path.join(HERE, "results_v2", "csv", "p1_oos_pima_validation.csv")
+    if not os.path.exists(csv_path):
+        pytest.skip("p1_oos_pima_validation.csv not generated yet")
+    df = pd.read_csv(csv_path).set_index("Dataset")
+    assert {"pima", "breast_cancer", "kidney"}.issubset(df.index)
+    assert bool(df.loc["pima", "In_Pred_PI95"]) is True
+    assert float(df.loc["pima", "Obs_Delta_MCC"]) > 0.03
+    for sat_ds in ("breast_cancer", "kidney"):
+        assert float(df.loc[sat_ds, "Clean_MCC_mean"]) > 0.90
+        assert float(df.loc[sat_ds, "Obs_Delta_MCC"]) < float(df.loc[sat_ds, "Pred_Delta_MCC"])
+
+
+def test_t14_t15_mc_slope_and_min_sample_size_rule():
+    """Verify Monte Carlo P1 threshold-optimism slope (~ -2/3) and min-N equivalence rule."""
+    mc_path = os.path.join(HERE, "results_v2", "csv", "p1_mc_simulation_fit.csv")
+    mn_path = os.path.join(HERE, "results_v2", "csv", "min_sample_size_rule.csv")
+    if not (os.path.exists(mc_path) and os.path.exists(mn_path)):
+        pytest.skip("Phase 2 T14/T15 CSVs not generated yet")
+    mcf = pd.read_csv(mc_path)
+    row = mcf[(mcf["Scope"] == "POOLED_ALL_5_REGIMES") & (mcf["Mode"] == "vs_val_tau")].iloc[0]
+    assert -0.75 <= float(row["Slope"]) <= -0.60
+    assert float(row["R2"]) >= 0.95
+    mdf = pd.read_csv(mn_path)
+    assert set(mdf["Dataset"]) == {"heart_4site", "pima", "cdc_diabetes", "diabetes_130", "stroke"}
+    assert (mdf["Req_EvalRecords"] > 0).all()
+    assert (mdf["Req_MinorEvents_PerFold"] > 0).all()
