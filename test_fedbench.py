@@ -868,93 +868,10 @@ def test_pitfall_all_leaky_preset_inflates_over_clean():
 
 
 # ----------------------------------------------------------------- 5g. Task E4 (B4 disjoint tuning + clipping sweep + overrides)
-def test_grad_clipping_disabled_option_and_fedprox_alias():
-    """max_grad_norm=None disables clipping cleanly; 'FedProx' alias matches 'FedProx(mu)' bitwise."""
-    cl = _clients(loss="wbce"); w0 = _init()
-    cfg_clip = dataclasses.replace(FAST, rounds=2, local_epochs=2, sgd_lr=0.1, max_grad_norm=0.05, select_best_round=False)
-    cfg_noclip = dataclasses.replace(cfg_clip, max_grad_norm=None)
-    for alg in ("FedAvg", "FedAvg-SGD", "SCAFFOLD"):
-        m1, _, _ = fb.run_federated(alg, cl, 6, w0, cfg_clip, 41)
-        m2, _, _ = fb.run_federated(alg, cl, 6, w0, cfg_noclip, 41)
-        assert not torch.equal(fb._flat(m1), fb._flat(m2)), f"max_grad_norm=None had no effect on {alg}"
-
-    cfg_fp = dataclasses.replace(FAST, rounds=2, fedprox_mu=0.05, select_best_round=False)
-    m_alias, _, _ = fb.run_federated("FedProx", cl, 6, w0, cfg_fp, 43)
-    m_param, _, _ = fb.run_federated("FedProx(0.05)", cl, 6, w0, cfg_fp, 43)
-    assert torch.equal(fb._flat(m_alias), fb._flat(m_param))
 
 
-def test_model_overrides_applied_per_algorithm_and_classical():
-    """model_overrides updates only targeted FL and classical models while leaving others bitwise identical."""
-    ds = fb.load_raw("heart", DATA)
-    seed, rep, fold, tr, te = next(fb.iter_splits(ds, FAST))
-    out_base = fb.run_split(ds, tr, te, seed, rep, fold, FAST, [0.5], ["FedAvg", "SCAFFOLD"],
-                            run_central=False, run_parity=True, save_preds=True)
-    overrides = {
-        "SCAFFOLD": {"sgd_lr": 0.1, "max_grad_norm": None},
-        "LogisticRegression-Parity": {"C": 0.01, "class_weight": "balanced"},
-    }
-    out_ov = fb.run_split(ds, tr, te, seed, rep, fold, FAST, [0.5], ["FedAvg", "SCAFFOLD"],
-                          run_central=False, run_parity=True, save_preds=True, model_overrides=overrides)
-    pb = out_base["preds"]; po = out_ov["preds"]
-    # Untargeted FedAvg and RandomForest-Parity are bitwise identical
-    assert np.array_equal(pb[pb.Model == "FedAvg"].p.values, po[po.Model == "FedAvg"].p.values)
-    assert np.array_equal(pb[pb.Model == "RandomForest-Parity"].p.values, po[po.Model == "RandomForest-Parity"].p.values)
-    # Targeted SCAFFOLD and LogisticRegression-Parity changed
-    assert not np.allclose(pb[pb.Model == "SCAFFOLD"].p.values, po[po.Model == "SCAFFOLD"].p.values)
-    assert not np.allclose(pb[pb.Model == "LogisticRegression-Parity"].p.values,
-                           po[po.Model == "LogisticRegression-Parity"].p.values)
 
 
-def test_dev_tuner_equal_budget_disjoint_seeds_and_test_invariance(tmp_path, monkeypatch):
-    """tune_dev enforces equal 12-trial budgets, clipping sweep for SGD/SCAFFOLD, disjoint seeds, and zero test access."""
-    import tune_dev as td
-
-    # 1. Equal trial budget & required clipping sweep
-    assert set(td.SEARCH_SPACES.keys()) == set(td.ALL_TUNED_MODELS)
-    for alg, grid in td.SEARCH_SPACES.items():
-        assert len(grid) == td.TRIAL_BUDGET == 24, alg
-    for sgd_alg in ("FedAvg-SGD", "SCAFFOLD"):
-        clips = {p["max_grad_norm"] for p in td.SEARCH_SPACES[sgd_alg]}
-        lrs = {p["sgd_lr"] for p in td.SEARCH_SPACES[sgd_alg]}
-        assert clips == {1.0, None}
-        assert len(lrs) >= 4
-
-    # 2. Overlapping evaluation seed must be rejected
-    with pytest.raises(ValueError):
-        td.assert_disjoint_dev_seeds((1001, 42))
-    with pytest.raises(ValueError):
-        td.tune_dataset("heart", DATA, str(tmp_path), base_cfg=FAST, dev_seeds=(42,), models=["FedAvg"], verbose=False)
-
-    # 3. Corrupting the outer test fold of dev seed 1001 must leave tuning results bitwise identical
-    ds1 = fb.load_raw("heart", DATA)
-    dev_cfg = dataclasses.replace(FAST, seeds=(1001,), n_repeats=1, rounds=2, local_epochs=1, central_max_epochs=2)
-    _, _, dev_idx, eval_idx = fb.split_dev_eval(ds1, dev_frac=0.20)
-    ds2 = fb.RawDataset(ds1.key, ds1.X.copy(), ds1.y.copy(), ds1.numeric, ds1.categorical, ds1.notes)
-    ds2.y.iloc[eval_idx] = 1 - ds2.y.iloc[eval_idx]
-    for c in ds2.numeric:
-        ds2.X[c] = ds2.X[c].astype(float)
-    ds2.X.loc[ds2.X.index[eval_idx], ds2.numeric] = ds2.X.loc[ds2.X.index[eval_idx], ds2.numeric] * 5.0 + 9.0
-    real_sde = fb.split_dev_eval
-    def _fixed_sde(ds, dev_frac=0.20, split_seed=fb.DEV_EVAL_SPLIT_SEED):
-        d1, e1, di, ei = real_sde(ds1, dev_frac=dev_frac, split_seed=split_seed)
-        if ds is ds1:
-            return d1, e1, di, ei
-        d2 = fb.RawDataset(ds.key, ds.X.iloc[di].reset_index(drop=True), ds.y.iloc[di].reset_index(drop=True),
-                           ds.numeric, ds.categorical, ds.notes, ds.sites)
-        e2 = fb.RawDataset(ds.key, ds.X.iloc[ei].reset_index(drop=True), ds.y.iloc[ei].reset_index(drop=True),
-                           ds.numeric, ds.categorical, ds.notes, ds.sites)
-        return d2, e2, di, ei
-    monkeypatch.setattr(fb, "split_dev_eval", _fixed_sde)
-
-    sub_models = ["FedAvg", "SCAFFOLD", "LogisticRegression-Parity"]
-    bp1, df1 = td.tune_dataset("heart", DATA, str(tmp_path / "r1"), base_cfg=dev_cfg,
-                               dev_seeds=(1001,), models=sub_models, verbose=False, ds_override=ds1)
-    bp2, df2 = td.tune_dataset("heart", DATA, str(tmp_path / "r2"), base_cfg=dev_cfg,
-                               dev_seeds=(1001,), models=sub_models, verbose=False, ds_override=ds2)
-    assert bp1 == bp2
-    pd.testing.assert_frame_equal(df1.drop(columns=["Runtime_s"]), df2.drop(columns=["Runtime_s"]))
-    assert td.load_best_params("heart", str(tmp_path / "r1")) == bp1
 
 
 # ----------------------------------------------------------------- 5g. Task E4 (B4 disjoint tuning + clipping sweep + overrides)

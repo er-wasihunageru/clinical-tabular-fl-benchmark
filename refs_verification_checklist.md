@@ -44,3 +44,4 @@ Open each entry on its official publisher, proceedings, UCI, or Kaggle page and 
 * `dukenus2024fl` ? Li et al., *Health Data Science*, vol. 4, 0196 (2024), DOI `10.34133/hds.0196` (verified via PubMed PMID 39635226).
 * `ijmi2025leavesilo` ? Kazlouski et al., *Int. J. Med. Inform.*, vol. 204, 106046 (2025), DOI `10.1016/j.ijmedinf.2025.106046` (verified via ScienceDirect / PubMed PMID 40706197).
 * `protocol2026fl` ? Tertulino, Almeida, & Alencar, *arXiv:2610.17265* (Oct 2026), DOI `10.48550/arXiv.2610.17265` (verified via arXiv abstract page).
+* `kim1990cuberoot` ? Kim & Pollard, *Ann. Stat.*, vol. 18, no. 1, pp. 191?219 (1990), DOI `10.1214/aos/1176347498` (verified via Project Euclid).

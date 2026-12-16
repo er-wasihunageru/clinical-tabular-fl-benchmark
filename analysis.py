@@ -1155,7 +1155,7 @@ def build_figures(main_sum: pd.DataFrame, rank_df: pd.DataFrame, p1_sc_sum: pd.D
                         mc_sl = float(mrow["Slope"].iloc[0])
                         y_mc = np.exp(ic + (sl - mc_sl) * lx_bar) * (xgrid ** mc_sl)
                         ax2.plot(xgrid, y_mc, color="#555555", ls=":", lw=1.15, alpha=0.9,
-                                 label=rf"MC slope $\propto n_{{\mathrm{{min}}}}^{{{mc_sl:.2f}}}$")
+                                 label=rf"MC ref. slope ({mc_sl:.2f})")
         if os.path.exists(oos_csv):
             oos_df = pd.read_csv(oos_csv)
             prow = oos_df[oos_df["Dataset"] == "pima"]
