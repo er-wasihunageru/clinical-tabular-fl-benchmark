@@ -19,6 +19,8 @@ from typing import Dict, List, Optional, Sequence, Tuple
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from matplotlib.patches import FancyBboxPatch, FancyArrowPatch
+import shutil
 import numpy as np
 import pandas as pd
 from scipy import stats
@@ -922,15 +924,146 @@ def analyze_exploratory(main_res: pd.DataFrame, out_dir: str, csv_dir: str) -> T
 # =============================================================================
 # 9. Publication Figures (TrueType pdf.fonttype = 42)
 # =============================================================================
+def build_pipeline_schematic(fig_dir: str) -> None:
+    """Generate Fig. 0: Leakage-controlled 20/80 pipeline schematic with explicit green guards blocking P1-P6."""
+    fig, ax = plt.subplots(figsize=(7.3, 2.35), dpi=300)
+    ax.set_xlim(0, 100)
+    ax.set_ylim(0, 39.5)
+    ax.axis("off")
+
+    c_data_bg, c_data_ec = "#EAF2FA", "#1F5A96"
+    c_dev_bg,  c_dev_ec  = "#EEF7EE", "#2B7A3B"
+    c_eval_bg, c_eval_ec = "#F4F6F9", "#3B4F63"
+    c_box_bg,  c_box_ec  = "#FFFFFF", "#2C3E50"
+    c_guard_bg, c_guard_ec = "#E8F8EE", "#1E8449"
+    c_pit_bg,  c_pit_ec  = "#FDECEC", "#C0392B"
+    c_test_bg, c_test_ec = "#FFF6E5", "#B9770E"
+
+    def box(x, y, w, h, title, sub="", fc=c_box_bg, ec=c_box_ec, lw=1.05, title_fs=7.9, sub_fs=6.7, tc="#111111"):
+        p_box = FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0.32,rounding_size=1.0",
+                               facecolor=fc, edgecolor=ec, linewidth=lw, zorder=3)
+        ax.add_patch(p_box)
+        if sub:
+            ax.text(x + w / 2, y + h * 0.66, title, ha="center", va="center",
+                    fontsize=title_fs, fontweight="bold", color=tc, zorder=4, linespacing=1.08)
+            ax.text(x + w / 2, y + h * 0.24, sub, ha="center", va="center",
+                    fontsize=sub_fs, color="#2C3E50", zorder=4, linespacing=1.12)
+        else:
+            ax.text(x + w / 2, y + h / 2, title, ha="center", va="center",
+                    fontsize=title_fs, fontweight="bold", color=tc, zorder=4)
+
+    def guard_pill(x, y, w, h, text):
+        p_g = FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0.20,rounding_size=0.7",
+                             facecolor=c_guard_bg, edgecolor=c_guard_ec, linewidth=0.95, zorder=5)
+        ax.add_patch(p_g)
+        ax.text(x + w / 2, y + h / 2, text, ha="center", va="center",
+                fontsize=6.3, fontweight="bold", color="#145A32", zorder=6)
+
+    def pitfall_badge(x, y, w, h, label, desc):
+        p_b = FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0.20,rounding_size=0.75",
+                             facecolor=c_pit_bg, edgecolor=c_pit_ec, linewidth=0.9, zorder=5)
+        ax.add_patch(p_b)
+        ax.text(x + w / 2, y + h * 0.67, label, ha="center", va="center",
+                fontsize=6.2, fontweight="bold", color="#922B21", zorder=6)
+        ax.text(x + w / 2, y + h * 0.26, desc, ha="center", va="center",
+                fontsize=5.9, color="#78281F", zorder=6)
+
+    def arrow(x1, y1, x2, y2, color="#2C3E50", lw=1.05, ls="-", z=4):
+        arr = FancyArrowPatch((x1, y1), (x2, y2),
+                              arrowstyle="-|>,head_length=4.0,head_width=2.2",
+                              color=color, linewidth=lw, linestyle=ls, zorder=z)
+        ax.add_patch(arr)
+
+    def blocked_arrow(x1, y1, x2, y2):
+        arr = FancyArrowPatch((x1, y1), (x2, y2),
+                              arrowstyle="-|>,head_length=3.5,head_width=2.0",
+                              color="#C0392B", linewidth=1.05, linestyle=":", zorder=4)
+        ax.add_patch(arr)
+        ax.plot(x2, y2, marker="x", markersize=5.2, markeredgewidth=1.45, color="#C0392B", zorder=7)
+
+    cv_frame = FancyBboxPatch((30.4, 12.4), 68.8, 21.2, boxstyle="round,pad=0.35,rounding_size=1.2",
+                              facecolor="#F8FAFC", edgecolor="#7F8C8D", linewidth=0.9, linestyle="--", zorder=1)
+    ax.add_patch(cv_frame)
+    ax.text(31.4, 32.1, "80% Eval: Outer Paired CV (J = 50 small, J = 25 large)",
+            ha="left", va="center", fontsize=6.9, fontweight="bold", color="#34495E", zorder=2)
+
+    box(0.8, 19.6, 12.6, 10.6, "Clinical\nCohort", "Cleaned +\nfixed vocab.", fc=c_data_bg, ec=c_data_ec, lw=1.1)
+    box(15.8, 26.8, 12.4, 8.2, "20% Dev Split", "24-trial tuning\n(3 dev seeds)", fc=c_dev_bg, ec=c_dev_ec, lw=1.05)
+    box(15.8, 16.4, 12.4, 8.2, "80% Eval Split", "Record-disjoint\nfrom 20% Dev", fc=c_eval_bg, ec=c_eval_ec, lw=1.05)
+    arrow(13.8, 26.5, 15.4, 30.2)
+    arrow(13.8, 22.8, 15.4, 20.5)
+
+    box(31.5, 18.8, 14.8, 11.0, "Client Split &\nInner 80/20", "Natural (Heart) or\nDirichlet (labels)", fc=c_box_bg, ec=c_data_ec)
+    box(48.7, 18.8, 14.8, 11.0, "Train-Only\nPreprocessing", "Impute, scale,\n& one-hot", fc=c_box_bg, ec=c_data_ec)
+    box(65.9, 18.8, 15.4, 11.0, "FL / Parity &\nVal Selection", "Best round w*,\nPlatt & val MCC", fc=c_box_bg, ec=c_dev_ec)
+    box(83.7, 18.8, 14.6, 11.0, "Held-Out Test\nScoring", "Pooled + site;\nTOST & ROPE", fc=c_test_bg, ec=c_test_ec, lw=1.1)
+
+    arrow(28.6, 20.5, 31.1, 24.0)
+    arrow(46.7, 24.3, 48.3, 24.3)
+    arrow(63.9, 24.3, 65.5, 24.3)
+    arrow(81.7, 24.3, 83.3, 24.3)
+
+    ax.plot([22.0, 22.0, 77.6, 77.6], [35.4, 37.3, 37.3, 30.6], color="#2B7A3B", lw=1.05, ls="--", zorder=4)
+    arrow(77.6, 31.5, 77.6, 30.2, color="#2B7A3B", lw=1.05, ls="-", z=5)
+    ax.text(50.2, 37.3, " Frozen hyperparameters (zero eval-record access) ", ha="center", va="center",
+            fontsize=6.7, style="italic", fontweight="bold", color="#1E6B30", zorder=5,
+            bbox=dict(boxstyle="round,pad=0.22", fc="#FFFFFF", ec="#2B7A3B", lw=0.65))
+
+    guard_pill(0.8,  13.2, 12.6, 2.7, "Patient dedup.")
+    guard_pill(15.6, 11.4, 12.8, 2.7, "20/80 dev/eval")
+    guard_pill(48.2, 13.2, 15.8, 2.7, "Train-only fit")
+    guard_pill(66.4, 13.2, 14.4, 2.7, "Val-only round")
+    guard_pill(83.6, 13.2, 14.8, 2.7, "Val-frozen thr.")
+
+    for gx, gy_top, gy_bot in [
+        (7.1, 19.2, 16.2),
+        (22.0, 16.0, 14.4),
+        (56.1, 18.4, 16.2),
+        (73.6, 18.4, 16.2),
+        (91.0, 18.4, 16.2),
+    ]:
+        ax.plot([gx, gx], [gy_top, gy_bot], color="#1E8449", lw=0.95, ls="-", zorder=2)
+
+    bw, gap = 15.2, 1.4
+    xs = [0.8 + i * (bw + gap) for i in range(6)]
+    badges = [
+        ("P5: Repeat Patients", "No patient dedup."),
+        ("P6: Eval-Split Tune", "Tune on eval folds"),
+        ("P2: Global Preproc.", "Fit on train + test"),
+        ("P3: Val-Contam. Prep", "Fit on train + val"),
+        ("P4: Test-Round Peek", "Pick round on test"),
+        ("P1: Test-Threshold", "Pick MCC thr. on test"),
+    ]
+    for x0, (lbl, desc) in zip(xs, badges):
+        pitfall_badge(x0, 2.8, bw, 5.4, lbl, desc)
+
+    centers = [x0 + bw / 2 for x0 in xs]
+    blocked_arrow(centers[0], 8.5,  7.1, 12.8)
+    blocked_arrow(centers[1], 8.5, 22.0, 11.0)
+    blocked_arrow(centers[2], 8.5, 52.8, 12.8)
+    blocked_arrow(centers[3], 8.5, 59.4, 12.8)
+    blocked_arrow(centers[4], 8.5, 73.6, 12.8)
+    blocked_arrow(centers[5], 8.5, 91.0, 12.8)
+
+    ax.text(50.0, 0.7, "Audited leakage modes (P1-P6, ordered left-to-right by pipeline entry stage); red crosses mark where each green guard blocks leakage.",
+            ha="center", va="center", fontsize=6.2, style="italic", color="#555555", zorder=4)
+
+    fig.subplots_adjust(left=0.005, right=0.995, top=0.99, bottom=0.01)
+    fig.savefig(os.path.join(fig_dir, "fig0_pipeline_schematic.pdf"), bbox_inches="tight")
+    fig.savefig(os.path.join(fig_dir, "fig0_pipeline_schematic.png"), bbox_inches="tight", dpi=300)
+    plt.close(fig)
+
+
 def build_figures(main_sum: pd.DataFrame, rank_df: pd.DataFrame, p1_sc_sum: pd.DataFrame,
                   cal_sum: pd.DataFrame, heart_per_site: pd.DataFrame, real_sum: pd.DataFrame,
                   fig_dir: str, p1_pts: Optional[pd.DataFrame] = None,
                   p1_fit: Optional[pd.DataFrame] = None,
                   rgap_df: Optional[pd.DataFrame] = None) -> None:
     os.makedirs(fig_dir, exist_ok=True)
+    build_pipeline_schematic(fig_dir)
 
     # Fig 1 (Paper Fig 3): (a) Pitfall MCC inflation + Clean-Null (no legend overlap); (b) P1 scaling vs minority count n_pos
-    fig, axes = plt.subplots(1, 2, figsize=(7.1, 2.65))
+    fig, axes = plt.subplots(1, 2, figsize=(7.1, 2.35))
     ax = axes[0]
     order_tags = ["clean_null", "pitfall_p1_thr_test", "pitfall_p2_prep_all",
                   "pitfall_p3_prep_trainval", "pitfall_p4_round_test", "pitfall_p_all_leaky", "pitfall_p6_tune_eval"]
@@ -994,11 +1127,52 @@ def build_figures(main_sum: pd.DataFrame, rank_df: pd.DataFrame, p1_sc_sum: pd.D
                 ygrid = np.exp(ic) * (xgrid ** sl)
                 ax2.plot(xgrid, ygrid, color="black", ls="--", lw=0.95, alpha=0.8,
                          label=rf"Fit $\propto n_{{\mathrm{{pos}}}}^{{{sl:.2f}}}$ ($R^2{{=}}{r2:.2f}$)")
+        csv_dir_f = os.path.join(os.path.dirname(fig_dir), "csv")
+        oos_csv = os.path.join(csv_dir_f, "p1_oos_pima_validation.csv")
+        mc_csv = os.path.join(csv_dir_f, "p1_mc_simulation_fit.csv")
+        if p1_fit is not None and not p1_fit.empty:
+            fsub = p1_fit[p1_fit["Spec"] == "pooled_4cohorts_npos"]
+            if not fsub.empty:
+                sl = float(fsub["Slope"].iloc[0])
+                ic = float(fsub["Intercept"].iloc[0])
+                lx_tr = np.log(p1_pts["n_pos_mean"].values.astype(float))
+                ly_tr = np.log(p1_pts["Delta_MCC_mean"].values.astype(float))
+                n_tr = len(lx_tr)
+                s_err = float(np.sqrt(np.sum((ly_tr - (ic + sl * lx_tr)) ** 2) / max(1, n_tr - 2)))
+                lx_bar = float(np.mean(lx_tr))
+                s_xx = float(np.sum((lx_tr - lx_bar) ** 2))
+                t_c = float(stats.t.ppf(0.975, df=max(1, n_tr - 2)))
+                xgrid = np.logspace(np.log10(p1_pts["n_pos_mean"].min() * 0.85),
+                                    np.log10(p1_pts["n_pos_mean"].max() * 1.15), 80)
+                lxg = np.log(xgrid)
+                pi_h = t_c * s_err * np.sqrt(1.0 + 1.0 / n_tr + ((lxg - lx_bar) ** 2) / s_xx)
+                ax2.fill_between(xgrid, np.exp(ic + sl * lxg - pi_h), np.exp(ic + sl * lxg + pi_h),
+                                 color="#999999", alpha=0.16, zorder=1)
+                if os.path.exists(mc_csv):
+                    mcf = pd.read_csv(mc_csv)
+                    mrow = mcf[(mcf["Scope"] == "POOLED_ALL_5_REGIMES") & (mcf["Mode"] == "vs_val_tau")]
+                    if not mrow.empty:
+                        mc_sl = float(mrow["Slope"].iloc[0])
+                        y_mc = np.exp(ic + (sl - mc_sl) * lx_bar) * (xgrid ** mc_sl)
+                        ax2.plot(xgrid, y_mc, color="#555555", ls=":", lw=1.15, alpha=0.9,
+                                 label=rf"MC slope $\propto n_{{\mathrm{{min}}}}^{{{mc_sl:.2f}}}$")
+        if os.path.exists(oos_csv):
+            oos_df = pd.read_csv(oos_csv)
+            prow = oos_df[oos_df["Dataset"] == "pima"]
+            if not prow.empty:
+                pr = prow.iloc[0]
+                px = float(pr["n_minor_mean"])
+                py = float(pr["Obs_Delta_MCC"])
+                elo = max(0.0, py - float(pr["Boot_CI95_low"]))
+                ehi = max(0.0, float(pr["Boot_CI95_high"]) - py)
+                ax2.errorbar([px], [py], yerr=[[elo], [ehi]], fmt="*", ms=7.6, color="#E67E22",
+                             mec="black", mew=0.45, capsize=2.0, label="PIMA (OOS, 34.9%)", zorder=6)
         ax2.set_xscale("log")
+        ax2.set_ylim(0.0, 0.098)
         ax2.set_xlabel(r"Minority-Class Test Count $n_{\mathrm{pos}}$ (log scale)")
         ax2.set_ylabel(r"P1 Oracle $\Delta$MCC")
-        ax2.set_title(r"(b) P1 Threshold Optimism vs. $n_{\mathrm{pos}}$")
-        ax2.legend(frameon=False, loc="upper right", fontsize=6.0)
+        ax2.set_title(r"(b) P1 Optimism vs. $n_{\mathrm{pos}}$ & OOS Check")
+        ax2.legend(frameon=False, loc="upper right", fontsize=5.6, labelspacing=0.25)
         ax2.grid(True, ls=":", alpha=0.45)
     fig.tight_layout()
     fig.savefig(os.path.join(fig_dir, "fig1_pitfall_ablation.pdf"), bbox_inches="tight")
@@ -1006,7 +1180,7 @@ def build_figures(main_sum: pd.DataFrame, rank_df: pd.DataFrame, p1_sc_sum: pd.D
     plt.close(fig)
 
     # Fig 2 (Paper Fig 1): Main Benchmark PR-AUC Forest Plot (4 primary datasets)
-    fig, axes = plt.subplots(1, 4, figsize=(7.1, 3.1), sharey=True)
+    fig, axes = plt.subplots(1, 4, figsize=(7.1, 2.65), sharey=True)
     m_order = [
         ("CentralizedMLP-Parity", "C-MLP (Parity)"), ("LogisticRegression-Parity", "LR (Parity)"),
         ("RandomForest-Parity", "RF (Parity)"), ("XGBoost-Parity", "XGB (Parity)"),
@@ -1040,12 +1214,12 @@ def build_figures(main_sum: pd.DataFrame, rank_df: pd.DataFrame, p1_sc_sum: pd.D
 
     # Fig 3 (Repository): Unconfounded Calibration Arms (including SCAFFOLD per N1)
     if not cal_sum.empty:
-        fig, axes = plt.subplots(1, 2, figsize=(7.1, 2.5), sharey=True)
+        fig, axes = plt.subplots(2, 1, figsize=(3.48, 2.30), sharex=True, sharey=True)
         cal_models = [("CentralizedMLP-Parity", "C-MLP"), ("FedAvg", "FedAvg"), ("FedProx", "FedProx"),
                       ("SCAFFOLD", "SCAFF"), ("LogisticRegression-Parity", "LR"),
                       ("XGBoost-Parity", "XGB"), ("FedXGBoost", "FedXGB")]
         xm = np.arange(len(cal_models))
-        bw = 0.25
+        bw = 0.26
         for ax, (dk, title) in zip(axes, [("diabetes_130", "(a) UCI Diabetes 130-US"), ("cdc_diabetes", "(b) CDC BRFSS Diabetes")]):
             sub_w = cal_sum[(cal_sum["Dataset"] == dk) & (cal_sum["Arm"] == "weighted_wbce")].set_index("Model")
             sub_b = cal_sum[(cal_sum["Dataset"] == dk) & (cal_sum["Arm"] == "unweighted_bce")].set_index("Model")
@@ -1055,19 +1229,24 @@ def build_figures(main_sum: pd.DataFrame, rank_df: pd.DataFrame, p1_sc_sum: pd.D
             ax.bar(xm - bw, y_wr, width=bw, label="Weighted (Raw)", color="#d62728", alpha=0.88)
             ax.bar(xm, y_br, width=bw, label="Unweighted (Raw)", color="#1f77b4", alpha=0.88)
             ax.bar(xm + bw, y_wp, width=bw, label="Weighted + Platt", color="#2ca02c", alpha=0.88)
-            ax.set_xticks(xm)
-            ax.set_xticklabels([lbl for _, lbl in cal_models], fontsize=7.0)
-            ax.set_title(title)
+            ax.set_ylim(0.0, 0.44)
+            ax.set_yticks([0.0, 0.2, 0.4])
+            ax.tick_params(axis="y", labelsize=7.0)
+            ax.set_ylabel("ECE", fontsize=7.5)
+            ax.set_title(title, fontsize=7.6, pad=2.5)
             ax.grid(axis="y", ls=":", alpha=0.45)
-        axes[0].set_ylabel("Expected Calibration Error (ECE)")
-        axes[0].legend(frameon=False, loc="upper right", fontsize=6.8)
-        fig.tight_layout()
+        axes[1].set_xticks(xm)
+        axes[1].set_xticklabels([lbl for _, lbl in cal_models], fontsize=6.8)
+        handles_c, labels_c = axes[0].get_legend_handles_labels()
+        fig.legend(handles_c, labels_c, frameon=False, ncol=3, loc="upper center",
+                   bbox_to_anchor=(0.52, 1.03), fontsize=6.6, columnspacing=0.85, handletextpad=0.35)
+        fig.tight_layout(rect=[0, 0, 1, 0.92], h_pad=0.45)
         fig.savefig(os.path.join(fig_dir, "fig3_calibration_reliability.pdf"), bbox_inches="tight")
         fig.savefig(os.path.join(fig_dir, "fig3_calibration_reliability.png"), bbox_inches="tight")
         plt.close(fig)
 
     # Fig 4 (Paper Fig 2): (a) 4-site Heart site-specific; (b) Scaling & skew sweep WITH NB 95% CIs & clean labels
-    fig, axes = plt.subplots(1, 2, figsize=(7.1, 2.65))
+    fig, axes = plt.subplots(1, 2, figsize=(7.1, 2.35))
     ax = axes[0]
     if not heart_per_site.empty:
         sites = ["cleveland", "hungarian", "switzerland", "va"]
@@ -1524,6 +1703,50 @@ def export_numbers_and_macros(ds_df: pd.DataFrame, main_sum: pd.DataFrame, stats
             tag = f"{_tex_safe_key(r['Dataset'])}{_tex_safe_key(r['Model'])}{_tex_safe_key(r['Label'])}"
             put(f"numExtDelta{tag}", f"{float(r['DeltaValPR']):+.4f}")
 
+    # Phase 2 (T13-T15): Out-of-sample PIMA P1 validation, Monte Carlo slope, & Min-N rule
+    _p2_csv = os.path.join(out_dir, "csv")
+    oos_path = os.path.join(_p2_csv, "p1_oos_pima_validation.csv")
+    if os.path.exists(oos_path):
+        oos_df = pd.read_csv(oos_path).set_index("Dataset")
+        if "pima" in oos_df.index:
+            pr = oos_df.loc["pima"]
+            put("numPOneOosPimaNPos", f"{float(pr['n_minor_mean']):.0f}")
+            put("numPOneOosPimaPred", f"{float(pr['Pred_Delta_MCC']):+.3f}")
+            put("numPOneOosPimaPredPI", f"[{float(pr['Pred_PI95_low']):+.3f}, {float(pr['Pred_PI95_high']):+.3f}]")
+            put("numPOneOosPimaObs", f"{float(pr['Obs_Delta_MCC']):+.3f}")
+            put("numPOneOosPimaNBCI", f"[{float(pr['NB_CI95_low']):+.3f}, {float(pr['NB_CI95_high']):+.3f}]")
+        if "breast_cancer" in oos_df.index:
+            br = oos_df.loc["breast_cancer"]
+            put("numPOneOosBcObs", f"{float(br['Obs_Delta_MCC']):+.3f}")
+            put("numPOneOosBcCleanMCC", f"{float(br['Clean_MCC_mean']):.3f}")
+        if "kidney" in oos_df.index:
+            kr = oos_df.loc["kidney"]
+            put("numPOneOosCkdObs", f"{float(kr['Obs_Delta_MCC']):+.3f}")
+            put("numPOneOosCkdCleanMCC", f"{float(kr['Clean_MCC_mean']):.3f}")
+
+    mc_path = os.path.join(_p2_csv, "p1_mc_simulation_fit.csv")
+    if os.path.exists(mc_path):
+        mcf = pd.read_csv(mc_path)
+        rv = mcf[(mcf["Scope"] == "POOLED_ALL_5_REGIMES") & (mcf["Mode"] == "vs_val_tau")]
+        if not rv.empty:
+            put("numPOneMcSlopeVal", f"{float(rv['Slope'].iloc[0]):.2f}")
+            put("numPOneMcRTwoVal", f"{float(rv['R2'].iloc[0]):.2f}")
+        rs = mcf[(mcf["Scope"] == "POOLED_ALL_5_REGIMES") & (mcf["Mode"] == "vs_tau_star")]
+        if not rs.empty:
+            put("numPOneMcSlopeStar", f"{float(rs['Slope'].iloc[0]):.2f}")
+            put("numPOneMcRTwoStar", f"{float(rs['R2'].iloc[0]):.2f}")
+
+    minn_path = os.path.join(_p2_csv, "min_sample_size_rule.csv")
+    if os.path.exists(minn_path):
+        mdf = pd.read_csv(minn_path).set_index("Dataset")
+        put("numMinNMinorMin", f"{int(mdf['Req_MinorEvents_PerFold'].min()):,}".replace(",", "{,}"))
+        put("numMinNMinorMax", f"{int(mdf['Req_MinorEvents_PerFold'].max()):,}".replace(",", "{,}"))
+        for dk, tag in [("heart_4site", "Heart"), ("pima", "Pima"), ("cdc_diabetes", "Brfss"),
+                        ("diabetes_130", "Diab"), ("stroke", "Stroke")]:
+            if dk in mdf.index:
+                put(f"numMinNEval{tag}", f"{int(mdf.loc[dk, 'Req_EvalRecords']):,}".replace(",", "{,}"))
+                put(f"numMinNMinor{tag}", f"{int(mdf.loc[dk, 'Req_MinorEvents_PerFold']):,}".replace(",", "{,}"))
+
     payload = dict(_used=used, macros=macros)
     pnum_path = os.path.join(out_dir, "paper_numbers.json")
     with open(pnum_path, "w", encoding="utf-8") as f:
@@ -1710,7 +1933,13 @@ def main():
         expl_df=expl_df, heart_per_site=heart_per_site, loso_sum=loso_sum,
         rgap_df=rgap_df, p1_pts=p1_pts, p1_fit=p1_fit,
     )
-    print(f"\nGenerated 4 TrueType vector figures in {fig_dir} and {len(macros)} LaTeX macros in numbers.tex.")
+    if args.paper_dir and os.path.isdir(args.paper_dir):
+        pfig_dir = os.path.join(args.paper_dir, "figures")
+        os.makedirs(pfig_dir, exist_ok=True)
+        for fn in sorted(os.listdir(fig_dir)):
+            if fn.startswith("fig") and fn.endswith(".pdf"):
+                shutil.copy2(os.path.join(fig_dir, fn), os.path.join(pfig_dir, fn))
+    print(f"\nGenerated 5 TrueType vector figures in {fig_dir} and {len(macros)} LaTeX macros in numbers.tex.")
 
 
 if __name__ == "__main__":
