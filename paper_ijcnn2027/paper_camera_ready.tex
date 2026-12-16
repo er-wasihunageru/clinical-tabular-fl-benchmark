@@ -1,0 +1,274 @@
+\pdfinfoomitdate=1
+\pdfsuppressptexinfo=-1
+\pdftrailerid{}
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{url}
+\usepackage[hidelinks,pdfauthor={},pdftitle={},pdfsubject={},pdfkeywords={},pdfcreator={},pdfproducer={}]{hyperref}
+
+\setlength{\textfloatsep}{4.5pt plus 1.2pt minus 1.2pt}
+\setlength{\dbltextfloatsep}{5.5pt plus 1.2pt minus 1.2pt}
+\setlength{\intextsep}{4.5pt plus 1.2pt minus 1.2pt}
+\setlength{\abovecaptionskip}{2.0pt}
+\input{numbers}
+\newif\ifblind
+\blindfalse % Set \blindfalse for camera-ready build
+
+\usepackage{microtype}
+\renewcommand{\arraystretch}{0.92}
+\setlength{\intextsep}{5pt plus 1pt minus 2pt}
+\usepackage{enumitem}
+\setlist[enumerate]{topsep=2pt,itemsep=1pt,parsep=0pt,leftmargin=*}
+\begin{document}
+
+\title{Leakage-Controlled Evaluation of Federated Learning for Clinical Tabular Prediction}
+
+\ifblind
+\author{\IEEEauthorblockN{Anonymous Authors}
+\IEEEauthorblockA{Double-Blind Review}}
+\else
+\author{\IEEEauthorblockN{Wasihun Ageru*, Yeabsira Dereje*, Tarannum Bloch}
+\IEEEauthorblockA{*Department of CSE (AI, ML and DS), Marwadi University, Rajkot, India\\
+er.wasihunageru@gmail.com, er.yeabsiradereje@gmail.com, taru.eng@gmail.com}}
+\fi
+
+\maketitle
+
+\begin{abstract}
+Evaluations of federated learning (FL) on clinical tabular data often rely on small cohorts, unadjusted null tests, or pipelines that leak test information into thresholds, checkpoints, or patient splits. We benchmark nine federated learners against tuned centralized neural, tree-based, linear, foundation-model, and local-only baselines across seven clinical datasets ($N{=}400$--$\numNCdcDiabetes$). Every dataset is partitioned into a record-disjoint 20\% development set for 24-trial tuning and an 80\% evaluation set for paired cross-validation with Holm-adjusted difference tests, Holm-adjusted equivalence tests (TOST), and Bayesian ROPE inference. On the three non-saturated small cohorts ($N{\le}5{,}200$), 95\% CI half-widths span \numCIHWHeartFoursiteMCC{}--\numCIHWPimaMCC{} MCC (80\%-power MDEs \numMDEHeartFoursiteMCC{}--\numMDEPimaMCC{}), underpowering $\pm 0.03$ MCC equivalence. At larger scale, \texttt{FedAvg} matches parity centralized training on CDC BRFSS in PR-AUC (\numDeltaCdcDiabetesPRAUCCentralizedMLPParityVsFedAvg, $p_{\mathrm{TOST,H}}$ \numPTostHolmCdcDiabetesPRAUCCentralizedMLPParityVsFedAvg) and MCC (\numDeltaCdcDiabetesMCCCentralizedMLPParityVsFedAvg, $p_{\mathrm{TOST,H}}$ \numPTostHolmCdcDiabetesMCCCentralizedMLPParityVsFedAvg); on Diabetes 130-US, PR-AUC parity (\numDeltaDiabetesOneThreeZeroPRAUCCentralizedMLPParityVsFedAvg, raw $p_{\mathrm{TOST}}{=}\numMLPTostDiabetesOneThreeZeroMatchedWbcePRAUCCentralizedMLPParityVsFedAvg$) depends on multiplicity family under \texttt{wbce}, MCC is inconclusive, and equivalence is unestablished at $\alpha{=}0.1$. Matched-loss arms show miscalibration stems mainly from class weighting plus a smaller optimizer-dependent FL residual; validation Platt scaling cuts ECE to \numCalPlattECEMin{}--\numCalPlattECEMax{}, and site-specific scoring narrows Heart's gain to \numSiteDeltaFedAvgLocalHeartFoursiteMCC{} MCC (\numSiteCIFedAvgLocalHeartFoursiteMCC). Against a clean-seed null, test-threshold optimism scales with minority count ($n_{\mathrm{pos}}^{\numPOneSlopePooledFourcohortsNpos}$, $R^2{=}\numPOneRTwoPooledFourcohortsNpos$), test-round selection scrambles small-cohort PR-AUC rankings, and single-cohort paired splits separate repeat-patient memorization from prevalence shift.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Federated learning, clinical prediction, tabular data, data leakage, equivalence testing, probability calibration
+\end{IEEEkeywords}
+
+\section{Introduction}
+Hospitals increasingly look to federated learning (FL) to train shared clinical risk models without pooling patient records~\cite{li2023federated_ehr,rieke2020future,dayan2021federated,mcmahan2017fedavg}. In practice, judging whether FL matches centralized training—or improves on local hospital models—is frequently undermined by four recurring issues: (i) reading non-significant $p$-values ($p \ge 0.05$) on small cohorts as proof of equivalence~\cite{lakens2017tost,benavoli2017bayesian}; (ii) leaking test labels or repeat patients across splits into thresholds, checkpoints, preprocessors, or hyperparameter searches~\cite{kapoor2023leakage}; (iii) comparing models under mismatched class weights~\cite{vandengoorbergh2022harm}, unequal tuning budgets, or different training rows; and (iv) scoring local-only models on pooled multi-site test sets, which conflates cross-site domain shift with local collaboration benefit.
+
+Following TRIPOD+AI reporting principles~\cite{collins2024tripodai}, we run an audited empirical study of clinical tabular FL across seven datasets ($N{=}400$--$\numNCdcDiabetes$). Our work makes four main contributions:
+\begin{enumerate}
+\item \textbf{Record-disjoint, record-parity benchmark:} We compare nine federated learners against exact-union parity baselines (\texttt{CentralizedMLP}, linear, random forest, \texttt{XGBoost}, and \texttt{TabPFN-v2} on small tables) and local-only models, backed by a 66-test zero-leakage suite.
+\item \textbf{Power, Holm-TOST equivalence, and negative controls:} We combine corrected paired tests~\cite{nadeau2003inference}, Holm-adjusted TOST~\cite{lakens2017tost,holm1979simple}, Bayesian ROPE~\cite{benavoli2017bayesian}, margin sensitivity checks, and under-trained negative controls to show where cohort size actually supports equivalence claims.
+\item \textbf{Unconfounded calibration, focal tuning, and dual local scoring:} Matched unweighted/weighted arms, dev-tuned focal loss, and validation Platt scaling separate loss weighting from FL optimization, while pooled vs.\ site-specific scoring isolates local collaboration gains.
+\item \textbf{Pitfall ablation against a Clean-Null baseline:} Six leakage modes (P1--P6) are tested against a matched training-seed null, including minority-count power-law scaling and a single-cohort paired repeat-patient redesign.
+\end{enumerate}
+
+\section{Related Work}
+Cross-silo platforms like Flower~\cite{beutel2020flower} and NVIDIA FLARE~\cite{roth2023nvflare} have made clinical FL deployment practical, yet structured EHR evaluations still trail medical imaging in statistical rigor and single-site baselines~\cite{li2023federated_ehr,li2024challenges}. FLamby~\cite{ogier2022flamby} provides natural hospital splits (including four-site Heart) at modest sample sizes without equivalence testing or leakage ablations, and Peng et al.~\cite{peng2024npj} showed in biomedical NLP that FL benefits depend heavily on site size and heterogeneity. On tabular data, gradient-boosted trees and \texttt{TabPFN-v2} regularly match or beat MLPs on small cohorts~\cite{mcelfresh2023tabular,hollmann2025tabpfn}, motivating federated tree baselines~\cite{lindskog2023tabularfl}.
+
+To handle client drift beyond \texttt{FedAvg}~\cite{mcmahan2017fedavg}, prior work introduces proximal regularization (\texttt{FedProx}~\cite{li2020fedprox}), adaptive server optimizers (\texttt{FedAdam}, \texttt{FedYogi}~\cite{reddi2021adaptive}), control variates (\texttt{SCAFFOLD}~\cite{karimireddy2020scaffold}), and step normalization (\texttt{FedNova}~\cite{wang2020fednova}). On probability calibration, recent FL methods rely on post-hoc scalers (\texttt{FedCal}~\cite{peng2024fedcal}), while van den Goorbergh et al.~\cite{vandengoorbergh2022harm} demonstrated that class-imbalance weighting itself distorts clinical risk estimates. Finally, Kapoor and Narayanan~\cite{kapoor2023leakage} documented widespread leakage in ML pipelines, and Nadeau and Bengio~\cite{nadeau2003inference} showed that uncorrected resampled $t$-tests inflate false-positive rates.
+
+
+\section{Leakage-Controlled Protocol and Methods}
+\textbf{Record-disjoint splits and preprocessing.} Each dataset is split once (seed \texttt{20261209}, stratified by label—or jointly by hospital site and label on four-site Heart) into a 20\% development partition for tuning and an 80\% evaluation partition for outer cross-validation, guaranteeing zero record overlap. Within each outer split $(I_{\mathrm{tr}}, I_{\mathrm{te}})$, client partitions and internal 80/20 stratified train--validation splits are formed first using labels only. Numeric features use training-median imputation and standardization; nominal categoricals use mode imputation and one-hot encoding with fixed data-dictionary vocabularies. Preprocessors are fitted strictly on pooled client-training rows for FL and parity centralized models, or on a single site's training rows for local-only models.
+
+\textbf{Models and record parity.} All neural models share an identical PyTorch~\cite{paszke2019pytorch} MLP ($d \to 64 \to 32 \to 1$, ReLU, dropout $0.2$, deterministic \texttt{fp32}) with identical split initializations, partitions, mini-batch orders, and dropout masks. We evaluate nine federated learners: \texttt{FedAvg}~\cite{mcmahan2017fedavg}, \texttt{FedProx}~\cite{li2020fedprox}, \texttt{FedAdam}, \texttt{FedYogi}~\cite{reddi2021adaptive} ($\beta_1{=}0.9$, $\beta_2{=}0.99$, $\tau{=}10^{-3}$), \texttt{FedNova}~\cite{wang2020fednova}, canonical \texttt{SCAFFOLD}~\cite{karimireddy2020scaffold} (Option-II control variates, local SGD, server lr $1.0$), its matched control \texttt{FedAvg-SGD}, exploratory \texttt{AdaptiveFedProx} (excluded from headline claims), and horizontal tree-bagging \texttt{FedXGBoost}~\cite{beutel2020flower,roth2023nvflare,chen2016xgboost} (one local tree per client per round on global log-odds margins, sample-weighted averaging over $R{=}20$ rounds). Local Adam states reset each round. Parity baselines—\texttt{CentralizedMLP-Parity}, scikit-learn~\cite{pedregosa2011sklearn} logistic regression and random forest~\cite{breiman2001rf} ($200$ trees), \texttt{XGBoost-Parity}~\cite{chen2016xgboost}, and \texttt{TabPFN-v2-Parity}~\cite{hollmann2025tabpfn} (v10.3.0, $4$ estimators, run when $N_{\mathrm{train}}{\le}10{,}000$)—train and validate on the \emph{exact union} of client train and validation rows. Local-only baselines train independent per-client MLPs with private preprocessors.
+
+\textbf{Selection, calibration, and dual scoring.} FL runs $R{=}20$ rounds ($E{=}5$ local epochs; batch size $32$ small, $2{,}048$ large), selecting checkpoint $w^{t^*}$ maximizing pooled client-validation PR-AUC; \texttt{CentralizedMLP-Parity} trains up to $100$ epochs with early stopping (patience $10$) on the validation union. Across all datasets and models, threshold $\tau \in \{0.01,\dots,0.99\}$ maximizes validation MCC~\cite{chicco2020advantages} (ties toward $0.5$). Calibration is evaluated via Brier score, 10-bin ECE, and logistic calibration slope/intercept, alongside Platt scaling fitted strictly on validation log-odds. Local-only models are scored both on the pooled outer test fold (\texttt{LocalOnly-Mean}, size-weighted \texttt{LocalOnly-Weighted}) and on each site's own held-out test records alongside \texttt{FedAvg} and \texttt{C-MLP} (matching class-conditional client proportions on Dirichlet splits).
+
+\begin{table}[!t]
+\centering
+\caption{Clinical Cohorts After Cleaning and 20/80 Record-Disjoint Partitioning.}
+\label{tab:datasets}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{llrrrrr}
+\toprule
+\textbf{Dataset} & \textbf{Partition} & \textbf{$N$ (Dev / Eval)} & \textbf{$d$} & \textbf{Pos. (\%)} & \textbf{Miss.} & \textbf{$J$} \\
+\midrule
+Heart (4-Site)~\cite{detrano1989international} & Natural ($K{=}4$) & \numNHeartFoursite{} (\numNDevHeartFoursite/\numNEvalHeartFoursite) & 20 & \numPrevHeartFoursite & 1{,}932 & 50 \\
+Stroke~\cite{fedesoriano2021stroke} & Dir. ($\alpha{=}0.5$) & \numNStroke{} (\numNDevStroke/\numNEvalStroke) & 17 & \numPrevStroke & 201 & 50 \\
+Diabetes 130-US~\cite{strack2014diabetes} & Dir. ($\alpha{=}0.5$) & \numNDiabetesOneThreeZero{} (\numNDevDiabetesOneThreeZero/\numNEvalDiabetesOneThreeZero) & 74 & \numPrevDiabetesOneThreeZero & 3{,}449 & 25 \\
+CDC BRFSS~\cite{cdc2015brfss} & Dir. ($\alpha{=}0.5$) & \numNCdcDiabetes{} (\numNDevCdcDiabetes/\numNEvalCdcDiabetes) & 21 & \numPrevCdcDiabetes & 0 & 25 \\
+\midrule
+PIMA$^\dagger$~\cite{smith1988pima} & Dir. ($\alpha{=}0.5$) & \numNPima{} (\numNDevPima/\numNEvalPima) & 8 & \numPrevPima & 652 & 50 \\
+Breast Cancer$^\dagger$~\cite{wolberg1995wdbc} & Dir. ($\alpha{=}0.5$) & \numNBreastCancer{} (\numNDevBreastCancer/\numNEvalBreastCancer) & 30 & \numPrevBreastCancer & 0 & 50 \\
+CKD$^\dagger$~\cite{rubini2015ckd} & Dir. ($\alpha{=}0.5$) & \numNKidney{} (\numNDevKidney/\numNEvalKidney) & 24 & \numPrevKidney & 1{,}012 & 50 \\
+\bottomrule
+\multicolumn{7}{l}{\scriptsize $^\dagger$Secondary/sanity cohorts (UCI/Kaggle; full tables in repo). $d$: fixed encoded dim.; $J$: CV splits.}
+\end{tabular}%
+}
+\end{table}
+
+\section{Experimental Setup and Statistical Inference}
+\textbf{Cohorts and tuning.} Table~\ref{tab:datasets} summarizes all seven UCI/Kaggle datasets. \textbf{UCI Heart (4-Site)}~\cite{detrano1989international} pools Cleveland ($303$), Hungarian ($294$), Switzerland ($123$), and VA Long Beach ($200$) as a natural four-hospital federation (\texttt{num}$>0$, one-hot \texttt{cp}/\texttt{restecg}/\texttt{thal}, $d{=}20$). \textbf{UCI Diabetes 130-US}~\cite{strack2014diabetes} predicts 30-day readmission (\texttt{<30}) after excluding death/hospice discharges and deduplicating to the first encounter per \texttt{patient\_nbr} ($d{=}74$). \textbf{CDC BRFSS}~\cite{cdc2015brfss} retains all $N{=}\numNCdcDiabetes$ survey respondents across $21$ indicators, and \textbf{Stroke}~\cite{fedesoriano2021stroke} drops \texttt{id} and one \texttt{gender=="Other"} record. Non-Heart datasets use class-wise Dirichlet splits ($K{=}5$, $\alpha{=}0.5$)~\cite{hsu2019dirichlet}. Each of the 13 tuned models receives a 24-trial grid over dev seeds \texttt{1001--1003} on the 20\% dev partition (maximizing validation PR-AUC), including loss/class-weighting (\texttt{bce} vs.\ \texttt{wbce}, \texttt{class\_weight}, \texttt{scale\_pos\_weight}) and SGD gradient-clipping toggles. Primary anchors on BRFSS select interior optima (\numEdgeCntCdcDiabetes/13 tuned models at axis edges), whereas \numEdgeCntHeartFoursite--12/13 models touch grid edges on smaller or noisier cohorts; every one-step dev-only extension ($\text{lr}{\to}0.1$, $\text{wd}{\to}0.03$, or both) lowered validation PR-AUC (Diabetes 130-US \numExtDeltaDiabetesOneThreeZeroCentralizedMLPParityExtLrZeroOne{} to \numExtDeltaDiabetesOneThreeZeroFedAvgExtLrZeroOneWdZeroZeroThree, Stroke \numExtDeltaStrokeCentralizedMLPParityExtWdZeroZeroThree{} to \numExtDeltaStrokeFedAvgExtLrZeroOne, Heart \texttt{FedAvg} \numExtDeltaHeartFoursiteFedAvgExtLrZeroOne{} to \numExtDeltaHeartFoursiteFedAvgExtLrZeroOneWdZeroZeroThree) except \texttt{C-MLP} on Heart at $\text{lr}{=}0.1$ (\numExtDeltaHeartFoursiteCentralizedMLPParityExtLrZeroOne{}; \numExtDeltaHeartFoursiteCentralizedMLPParityExtLrZeroOneWdZeroZeroThree{} with $\text{wd}{=}0.03$).
+
+\textbf{Statistical framework and ablations.} Outer CV uses $J{=}50$ splits ($5$ seeds $\times$ $5$-fold $\times$ $2$ repeats) on small/natural tables and $J{=}25$ ($1$ repeat) on large cohorts. Per primary dataset and metric (PR-AUC, MCC~\cite{chicco2020advantages}), eight planned contrasts form the confirmatory family: \texttt{C-MLP} vs.\ \texttt{FedAvg}, \texttt{FedAvg} vs.\ \texttt{LocalOnly-Weighted}, \texttt{FedProx}/\texttt{FedAdam}/\texttt{FedNova}/\texttt{FedXGBoost} vs.\ \texttt{FedAvg}, \texttt{SCAFFOLD} vs.\ \texttt{FedAvg-SGD}, and \texttt{XGBoost} vs.\ \texttt{FedXGBoost}. We apply the Nadeau--Bengio corrected resampled $t$-test ($n_{\mathrm{test}}/n_{\mathrm{train}}{=}0.25$)~\cite{nadeau2003inference} with Holm adjustment~\cite{holm1979simple} on difference tests ($p_{\mathrm{Holm}}$) and TOST ($p_{\mathrm{TOST,H}}$)~\cite{lakens2017tost}, plus Bayesian ROPE probabilities ($P_{\mathrm{ROPE}}$)~\cite{benavoli2017bayesian}. Primary margins ($\Delta_{\mathrm{PR}}{=}\pm 0.02$, $\Delta_{\mathrm{MCC}}{=}\pm 0.03$) were fixed in \texttt{ANALYSIS\_PLAN.md} (dated 9~Dec~2026, first committed 14~Dec~2026) and checked across $\{\pm 0.01, \pm 0.02, \pm 0.03\}$, relative $10\%$/$20\%$ lift margins, and two negative controls. As sensitivity analyses added after internal review\ifblind\else{} (14~Dec~2026, commit \texttt{3778b6a})\fi, we also run matched-loss (\texttt{bce} and \texttt{wbce}) paired contrasts, matched calibration arms ($J{=}25$), a 24-trial dev-tuned focal-loss ablation, six leakage modes (\textbf{P1} test-threshold + subsampling, \textbf{P2} global preprocessing, \textbf{P3} train+val preprocessing, \textbf{P4} test-round selection, \textbf{Combined}, \textbf{P5} both cohort-shift and single-cohort paired repeat-patient splits, and \textbf{P6} eval-split tuning) against a \textbf{Clean-Null} seed control ($2{,}000$ bootstraps), LOSO, and $K/\alpha$/participation sweeps.
+
+\section{Results}
+
+\subsection{Main Benchmark, Power, Matched-Loss Controls, and Equivalence}
+Fig.~\ref{fig:main_prauc} shows outer-test PR-AUC for all 16 models across the four primary cohorts, and Table~\ref{tab:stats} reports key confirmatory contrasts alongside the TOST negative controls (all 64 primary contrasts and the three secondary cohorts are archived in the repository CSVs).
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.84\textwidth]{figures/fig2_main_benchmark_prauc.pdf}
+\caption{Main benchmark PR-AUC (mean and 95\% CI; $J{=}50$ on Heart/Stroke, $J{=}25$ on Diabetes 130-US/CDC BRFSS) on the 80\% evaluation splits. Blue: parity centralized baselines; red: local-only baselines (pooled and site-specific); green: nine federated learners.}
+\label{fig:main_prauc}
+\end{figure*}
+
+\textbf{Small-sample precision limits.} When $N{\le}5{,}200$, corrected 95\% CI half-widths for \texttt{C-MLP} vs.\ \texttt{FedAvg} MCC reach \numCIHWHeartFoursiteMCC{} on Heart, \numCIHWStrokeMCC{} on Stroke, and \numCIHWPimaMCC{} on PIMA (80\%-power MDEs \numMDEHeartFoursiteMCC{}--\numMDEPimaMCC{}). At this sample size, equivalence at $\pm 0.03$ MCC is underpowered, leaving every MCC contrast on Heart (other than pooled collaboration) and Stroke inconclusive. On the lower-variance PR-AUC metric, Heart \texttt{C-MLP} vs.\ \texttt{FedAvg} narrows to a \numCIHWHeartFoursitePRAUC{} half-width and passes Holm-TOST at $\pm 0.02$ (\numDeltaHeartFoursitePRAUCCentralizedMLPParityVsFedAvg, $p_{\mathrm{TOST,H}}{=}\numPTostHolmHeartFoursitePRAUCCentralizedMLPParityVsFedAvg$, $P_{\mathrm{ROPE}}{=}\numPRopeHeartFoursitePRAUCCentralizedMLPParityVsFedAvg$). Breast Cancer and CKD saturate near $0.99$ PR-AUC and are excluded from headline claims.
+
+\textbf{Large-cohort equivalence, margin sensitivity, and matched-loss controls.} On CDC BRFSS ($N_{\mathrm{eval}}{=}\numNEvalCdcDiabetes$), the \texttt{C-MLP} vs.\ \texttt{FedAvg} half-width drops to \numCIHWCdcDiabetesMCC{} (80\% MDE \numMDECdcDiabetesMCC{}), supporting Holm-TOST equivalence on both PR-AUC (\numDeltaCdcDiabetesPRAUCCentralizedMLPParityVsFedAvg, $p_{\mathrm{TOST,H}}$ \numPTostHolmCdcDiabetesPRAUCCentralizedMLPParityVsFedAvg) and MCC (\numDeltaCdcDiabetesMCCCentralizedMLPParityVsFedAvg, $p_{\mathrm{TOST,H}}$ \numPTostHolmCdcDiabetesMCCCentralizedMLPParityVsFedAvg)—even under a tighter $\pm 0.01$ margin ($p_{\mathrm{TOST}}{=}\numSensPTostCdcDiabetesMCCCentralizedMLPParityVsFedAvgAbsZeroZeroOne$). On low-signal Diabetes 130-US (PR-AUC $\approx 0.15$ vs.\ \numPrevDiabetesOneThreeZero{} prevalence), \texttt{C-MLP} vs.\ \texttt{FedAvg} clears Holm-TOST on PR-AUC at $\pm 0.02$ (\numDeltaDiabetesOneThreeZeroPRAUCCentralizedMLPParityVsFedAvg, $p_{\mathrm{TOST,H}}{=}\numPTostHolmDiabetesOneThreeZeroPRAUCCentralizedMLPParityVsFedAvg$) but stays \emph{inconclusive} on MCC (\numDeltaDiabetesOneThreeZeroMCCCentralizedMLPParityVsFedAvg, $p_{\mathrm{TOST,H}}{=}\numPTostHolmDiabetesOneThreeZeroMCCCentralizedMLPParityVsFedAvg$, $P_{\mathrm{ROPE}}{=}\numPRopeDiabetesOneThreeZeroMCCCentralizedMLPParityVsFedAvg$) and under relative lift margins ($0.0065$/\numSensMarginDiabetesOneThreeZeroPRAUCCentralizedMLPParityVsFedAvgRelTwoZeropctLift). Notably, $\pm 0.02$ PR-AUC also flags \texttt{FedAvg} as equivalent to \texttt{LocalOnly-Weighted} (\numDeltaDiabetesOneThreeZeroPRAUCFedAvgVsLocalOnlyWeighted, $p_{\mathrm{TOST,H}}{=}\numPTostHolmDiabetesOneThreeZeroPRAUCFedAvgVsLocalOnlyWeighted$), illustrating how fixed absolute margins lose resolution when signal lift over prevalence is narrow. Because independent dev tuning picked mismatched losses on Heart and Stroke anchors (and the BRFSS \texttt{SCAFFOLD} control), we reran all pairs under matched \texttt{bce} and matched \texttt{wbce}: Heart PR-AUC parity holds under matched \texttt{bce} (\numMLDeltaHeartFoursiteMatchedBcePRAUCCentralizedMLPParityVsFedAvg, $p_{\mathrm{TOST,H}}{=}\numMLPTostHolmHeartFoursiteMatchedBcePRAUCCentralizedMLPParityVsFedAvg$) and \texttt{wbce} (\numMLDeltaHeartFoursiteMatchedWbcePRAUCCentralizedMLPParityVsFedAvg, $p_{\mathrm{TOST,H}}{=}\numMLPTostHolmHeartFoursiteMatchedWbcePRAUCCentralizedMLPParityVsFedAvg$), BRFSS holds under both ($p_{\mathrm{TOST,H}} \le \numMLPTostHolmBrfssMatchedMaxCeil$), and Stroke stays inconclusive. On Diabetes 130-US, PR-AUC parity ($\pm 0.02$) holds under matched \texttt{bce} (\numMLDeltaDiabetesOneThreeZeroMatchedBcePRAUCCentralizedMLPParityVsFedAvg, $p_{\mathrm{TOST,H}}$ \numMLPTostHolmDiabetesOneThreeZeroMatchedBcePRAUCCentralizedMLPParityVsFedAvg; MCC \numMLDeltaDiabetesOneThreeZeroMatchedBceMCCCentralizedMLPParityVsFedAvg, $p_{\mathrm{TOST,H}}{=}\numMLPTostHolmDiabetesOneThreeZeroMatchedBceMCCCentralizedMLPParityVsFedAvg$), while matched \texttt{wbce} (the main arm) passes raw TOST (\numMLDeltaDiabetesOneThreeZeroMatchedWbcePRAUCCentralizedMLPParityVsFedAvg, $p_{\mathrm{TOST}}{=}\numMLPTostDiabetesOneThreeZeroMatchedWbcePRAUCCentralizedMLPParityVsFedAvg$) but not matched-loss Holm ($p_{\mathrm{TOST,H}}{=}\numMLPTostHolmDiabetesOneThreeZeroMatchedWbcePRAUCCentralizedMLPParityVsFedAvg$), showing family sensitivity. All \numNegCtrlCount{} TOST negative controls reject equivalence ($p_{\mathrm{TOST}} \ge \numNegCtrlMinPTost$; Table~\ref{tab:stats}).
+
+\textbf{Optimizers and model families.} On large-cohort PR-AUC, \texttt{FedProx}, \texttt{FedAdam}, \texttt{FedNova}, \texttt{SCAFFOLD}, and \texttt{FedXGBoost} match \texttt{FedAvg}/\texttt{FedAvg-SGD} ($p_{\mathrm{TOST,H}} \le \numOptLargeMaxPTostHolm$); exploratory \texttt{AdaptiveFedProx} stays within $\pm 0.002$ of \texttt{FedProx} ($P_{\mathrm{ROPE}}{=}1.000$) and inconclusive on Heart/Stroke MCC. \texttt{TabPFN-v2} ties for best on small tables (Heart \numHeartFoursiteTabPFNVTwoParityPR{}/\numHeartFoursiteTabPFNVTwoParityMCC{} vs.\ \texttt{LR} \numHeartFoursiteLogisticRegressionParityPR{}/\numHeartFoursiteLogisticRegressionParityMCC{}; Stroke \numStrokeTabPFNVTwoParityMCC{} MCC, with \texttt{LR} leading PR-AUC at \numStrokeLogisticRegressionParityPR{} vs.\ \numStrokeTabPFNVTwoParityPR{}), \texttt{RF}/\texttt{XGBoost} top Diab130 (\numDiabetesOneThreeZeroRandomForestParityPR{}/\numDiabetesOneThreeZeroXGBoostParityPR{} PR-AUC), and \texttt{XGBoost} leads BRFSS (\numCdcDiabetesXGBoostParityPR{}/\numCdcDiabetesXGBoostParityMCC{}). \texttt{FedXGBoost} matches \texttt{XGBoost} on large cohorts ($p_{\mathrm{TOST,H}} \le \numXGBLargeMaxPTostHolm$, $P_{\mathrm{ROPE}} \ge \numXGBLargeMinPRope$) but trails on Heart (\numHeartFoursiteFedXGBoostPR{}/\numHeartFoursiteFedXGBoostMCC{}).
+
+\begin{table}[!t]
+\centering
+\caption{Selected Confirmatory Contrasts (8-Pair Holm Family) and TOST Negative Controls (Full 64-Row Table in Repository).}
+\label{tab:stats}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{llcccc}
+\toprule
+\textbf{Dataset / Metric} & \textbf{Contrast ($A - B$)} & \textbf{$\Delta$ [95\% CI]} & \textbf{$p_{\mathrm{Holm}}$} & \textbf{$p_{\mathrm{TOST,H}}$} & \textbf{$P_{\mathrm{ROPE}}$} \\
+\midrule
+Heart PR-AUC   & C-MLP $-$ FedAvg       & \numDeltaHeartFoursitePRAUCCentralizedMLPParityVsFedAvg{} \numCIHeartFoursitePRAUCCentralizedMLPParityVsFedAvg & 1.00  & \numPTostHolmHeartFoursitePRAUCCentralizedMLPParityVsFedAvg & \numPRopeHeartFoursitePRAUCCentralizedMLPParityVsFedAvg \\
+Heart MCC      & C-MLP $-$ FedAvg       & \numDeltaHeartFoursiteMCCCentralizedMLPParityVsFedAvg{} \numCIHeartFoursiteMCCCentralizedMLPParityVsFedAvg & 1.00  & 1.00  & \numPRopeHeartFoursiteMCCCentralizedMLPParityVsFedAvg \\
+Heart MCC      & FedAvg $-$ Local(Pool) & \numDeltaHeartFoursiteMCCFedAvgVsLocalOnlyWeighted{} \numCIHeartFoursiteMCCFedAvgVsLocalOnlyWeighted & \numPHolmHeartFoursiteMCCFedAvgVsLocalOnlyWeighted & 1.00 & \numPRopeHeartFoursiteMCCFedAvgVsLocalOnlyWeighted \\
+Stroke MCC     & C-MLP $-$ FedAvg       & \numDeltaStrokeMCCCentralizedMLPParityVsFedAvg{} \numCIStrokeMCCCentralizedMLPParityVsFedAvg & 1.00  & 1.00  & \numPRopeStrokeMCCCentralizedMLPParityVsFedAvg \\
+\midrule
+Diab130 PR-AUC & C-MLP $-$ FedAvg       & \numDeltaDiabetesOneThreeZeroPRAUCCentralizedMLPParityVsFedAvg{} \numCIDiabetesOneThreeZeroPRAUCCentralizedMLPParityVsFedAvg & 1.00  & \numPTostHolmDiabetesOneThreeZeroPRAUCCentralizedMLPParityVsFedAvg & \numPRopeDiabetesOneThreeZeroPRAUCCentralizedMLPParityVsFedAvg \\
+Diab130 MCC    & C-MLP $-$ FedAvg       & \numDeltaDiabetesOneThreeZeroMCCCentralizedMLPParityVsFedAvg{} \numCIDiabetesOneThreeZeroMCCCentralizedMLPParityVsFedAvg & 1.00  & \numPTostHolmDiabetesOneThreeZeroMCCCentralizedMLPParityVsFedAvg & \numPRopeDiabetesOneThreeZeroMCCCentralizedMLPParityVsFedAvg \\
+Diab130 PR-AUC & FedAvg $-$ Local(Pool) & \numDeltaDiabetesOneThreeZeroPRAUCFedAvgVsLocalOnlyWeighted{} \numCIDiabetesOneThreeZeroPRAUCFedAvgVsLocalOnlyWeighted & \numPHolmDiabetesOneThreeZeroPRAUCFedAvgVsLocalOnlyWeighted & \numPTostHolmDiabetesOneThreeZeroPRAUCFedAvgVsLocalOnlyWeighted & \numPRopeDiabetesOneThreeZeroPRAUCFedAvgVsLocalOnlyWeighted \\
+Diab130 MCC    & FedAvg $-$ Local(Pool) & \numDeltaDiabetesOneThreeZeroMCCFedAvgVsLocalOnlyWeighted{} \numCIDiabetesOneThreeZeroMCCFedAvgVsLocalOnlyWeighted & \numPHolmDiabetesOneThreeZeroMCCFedAvgVsLocalOnlyWeighted & \numPTostHolmDiabetesOneThreeZeroMCCFedAvgVsLocalOnlyWeighted & \numPRopeDiabetesOneThreeZeroMCCFedAvgVsLocalOnlyWeighted \\
+\midrule
+BRFSS PR-AUC   & C-MLP $-$ FedAvg       & \numDeltaCdcDiabetesPRAUCCentralizedMLPParityVsFedAvg{} \numCICdcDiabetesPRAUCCentralizedMLPParityVsFedAvg & 1.00  & \numPTostHolmCdcDiabetesPRAUCCentralizedMLPParityVsFedAvg & \numPRopeCdcDiabetesPRAUCCentralizedMLPParityVsFedAvg \\
+BRFSS MCC      & C-MLP $-$ FedAvg       & \numDeltaCdcDiabetesMCCCentralizedMLPParityVsFedAvg{} \numCICdcDiabetesMCCCentralizedMLPParityVsFedAvg & 1.00  & \numPTostHolmCdcDiabetesMCCCentralizedMLPParityVsFedAvg & \numPRopeCdcDiabetesMCCCentralizedMLPParityVsFedAvg \\
+BRFSS MCC      & FedAvg $-$ Local(Pool) & \numDeltaCdcDiabetesMCCFedAvgVsLocalOnlyWeighted{} \numCICdcDiabetesMCCFedAvgVsLocalOnlyWeighted & \numPHolmCdcDiabetesMCCFedAvgVsLocalOnlyWeighted & \numPTostHolmCdcDiabetesMCCFedAvgVsLocalOnlyWeighted & \numPRopeCdcDiabetesMCCFedAvgVsLocalOnlyWeighted \\
+BRFSS PR-AUC   & XGB $-$ FedXGBoost     & \numDeltaCdcDiabetesPRAUCXGBoostParityVsFedXGBoost{} \numCICdcDiabetesPRAUCXGBoostParityVsFedXGBoost & \numPHolmCdcDiabetesPRAUCXGBoostParityVsFedXGBoost & \numPTostHolmCdcDiabetesPRAUCXGBoostParityVsFedXGBoost & \numPRopeCdcDiabetesPRAUCXGBoostParityVsFedXGBoost \\
+\midrule
+\multicolumn{6}{l}{\scriptsize \emph{TOST Negative Controls (unadjusted $p_{\mathrm{TOST}}$; must not call equivalence):}} \\
+Heart PR-AUC   & C-MLP $-$ FedAvg(1r)   & \numNCDeltaHeartFoursitePRAUCCMLPVsFedAvgOneRound{} \numNCCIHeartFoursitePRAUCCMLPVsFedAvgOneRound & --- & \numNCPTostHeartFoursitePRAUCCMLPVsFedAvgOneRound & \numNCPRopeHeartFoursitePRAUCCMLPVsFedAvgOneRound \\
+Diab130 PR-AUC & C-MLP $-$ FedAvg(1r)   & \numNCDeltaDiabetesOneThreeZeroPRAUCCMLPVsFedAvgOneRound{} \numNCCIDiabetesOneThreeZeroPRAUCCMLPVsFedAvgOneRound & --- & \numNCPTostDiabetesOneThreeZeroPRAUCCMLPVsFedAvgOneRound & \numNCPRopeDiabetesOneThreeZeroPRAUCCMLPVsFedAvgOneRound \\
+BRFSS PR-AUC   & C-MLP $-$ FedAvg(1r)   & \numNCDeltaCdcDiabetesPRAUCCMLPVsFedAvgOneRound{} \numNCCICdcDiabetesPRAUCCMLPVsFedAvgOneRound & --- & \numNCPTostCdcDiabetesPRAUCCMLPVsFedAvgOneRound & \numNCPRopeCdcDiabetesPRAUCCMLPVsFedAvgOneRound \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+
+\subsection{Unconfounded Calibration Arms and Dev-Tuned Focal Loss}
+Table~\ref{tab:cal} shows unweighted (\texttt{cal\_bce}) \texttt{C-MLP} and classical baselines are well calibrated (BRFSS ECE \numCalBrfssUnweightedCentECEMin{}--\numCalBrfssUnweightedCentECEMax{}), while FL adds a smaller optimizer-dependent residual (BRFSS \numCalBrfssUnweightedFLECEMin{}--\numCalBrfssUnweightedFLECEMax{}; Diab130 \texttt{FedAvg} \numCalECEDiabetesOneThreeZeroUnweightedBceFedAvg{}, \texttt{SCAFFOLD} \numCalECEDiabetesOneThreeZeroUnweightedBceSCAFFOLD{}). Class weighting (\texttt{cal\_wbce}) dominates miscalibration (raw ECE \numCalWeightedRawECEMin{}--\numCalWeightedRawECEMax{}) and degrades Brier across \emph{all} families, e.g., on Diab130 from \numCalBrierDiabetesOneThreeZeroUnweightedBceLogisticRegressionParity{} unweighted to \numCalBrierDiabetesOneThreeZeroWeightedWbceLogisticRegressionParity{} (\texttt{LR}), \numCalBrierDiabetesOneThreeZeroWeightedWbceXGBoostParity{} (\texttt{XGBoost}), and \numCalBrierDiabetesOneThreeZeroWeightedWbceFedXGBoost{} (\texttt{FedXGBoost})~\cite{vandengoorbergh2022harm}. Validation Platt scaling cuts large-cohort ECE to \numCalPlattECEMin{}--\numCalPlattECEMax{}, restores Brier, and moves slopes to \numCalPlattSlopeMin{}--\numCalPlattSlopeMax{} without harming MCC ($\pm\numCalPlattMaxMCCDelta$); on Stroke, weighted ECE drops from \numCalStrokeAllWeightedECEMin{}--\numCalStrokeAllWeightedECEMax{} to \numCalStrokeAllPlattECEMin{}--\numCalStrokeAllPlattECEMax{} (MCC shifts up to $\pm\numCalStrokeAllPlattMaxMCCDelta$). Tuning focal loss $(\gamma, \mathrm{lr}, \mathrm{wd})$ over 24 dev trials ($J{=}25$) prevents prediction collapse for \texttt{C-MLP} on Diabetes 130-US (\numFocZeroSplitsDiabetesOneThreeZeroCentralizedMLPParity/25 collapsed [constant-prediction] splits; MCC \numFocMeanDiabetesOneThreeZeroCentralizedMLPParityMCC{} vs.\ \texttt{wbce} \numDiabetesOneThreeZeroCentralizedMLPParityMCC, $p_{\mathrm{Holm}}{=}\numFocPHolmDiabetesOneThreeZeroCentralizedMLPParityMCC$), yet \texttt{FedAvg} still collapses on \numFocZeroSplitsDiabetesOneThreeZeroFedAvg/25 splits (MCC \numFocMeanDiabetesOneThreeZeroFedAvgMCC) and \texttt{FedProx} loses discrimination (\numFocDeltaDiabetesOneThreeZeroFedProxMCC, $p_{\mathrm{Holm}}{=}\numFocPHolmDiabetesOneThreeZeroFedProxMCC$). On Stroke, dev-tuned focal loss yields no significant MCC gain (\texttt{FedAvg} \numFocDeltaStrokeFedAvgMCC, $p_{\mathrm{Holm}}{=}\numFocPHolmStrokeFedAvgMCC$) while inflating raw ECE (\numFocDeltaStrokeFedProxECE{} on \texttt{FedProx}, $p_{\mathrm{Holm}}$ \numFocPHolmStrokeFedProxECE).
+
+\begin{table}[!t]
+\centering
+\caption{Unconfounded Calibration Arms ($J{=}25$): Unweighted (\texttt{bce}) vs.\ Class-Weighted (\texttt{wbce}) Raw and Platt-Recalibrated Metrics.}
+\label{tab:cal}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{llcccccc}
+\toprule
+& & \multicolumn{2}{c}{\textbf{Unweighted (Raw)}} & \multicolumn{2}{c}{\textbf{Weighted (Raw)}} & \multicolumn{2}{c}{\textbf{Weighted + Platt}} \\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}\cmidrule(lr){7-8}
+\textbf{Dataset} & \textbf{Model} & \textbf{ECE} & \textbf{Brier} & \textbf{ECE} & \textbf{Brier} & \textbf{ECE} & \textbf{Brier (Slp)} \\
+\midrule
+\multirow{5}{*}{Diab130}
+ & C-MLP      & \numCalECEDiabetesOneThreeZeroUnweightedBceCentralizedMLPParity & \numCalBrierDiabetesOneThreeZeroUnweightedBceCentralizedMLPParity & \numCalECEDiabetesOneThreeZeroWeightedWbceCentralizedMLPParity & \numCalBrierDiabetesOneThreeZeroWeightedWbceCentralizedMLPParity & \numCalECEPlattDiabetesOneThreeZeroWeightedWbceCentralizedMLPParity & \numCalBrierPlattDiabetesOneThreeZeroWeightedWbceCentralizedMLPParity{} (\numCalSlopePlattDiabetesOneThreeZeroWeightedWbceCentralizedMLPParity) \\
+ & FedAvg     & \numCalECEDiabetesOneThreeZeroUnweightedBceFedAvg & \numCalBrierDiabetesOneThreeZeroUnweightedBceFedAvg & \numCalECEDiabetesOneThreeZeroWeightedWbceFedAvg & \numCalBrierDiabetesOneThreeZeroWeightedWbceFedAvg & \numCalECEPlattDiabetesOneThreeZeroWeightedWbceFedAvg & \numCalBrierPlattDiabetesOneThreeZeroWeightedWbceFedAvg{} (\numCalSlopePlattDiabetesOneThreeZeroWeightedWbceFedAvg) \\
+ & LR         & \numCalECEDiabetesOneThreeZeroUnweightedBceLogisticRegressionParity & \numCalBrierDiabetesOneThreeZeroUnweightedBceLogisticRegressionParity & \numCalECEDiabetesOneThreeZeroWeightedWbceLogisticRegressionParity & \numCalBrierDiabetesOneThreeZeroWeightedWbceLogisticRegressionParity & \numCalECEPlattDiabetesOneThreeZeroWeightedWbceLogisticRegressionParity & \numCalBrierPlattDiabetesOneThreeZeroWeightedWbceLogisticRegressionParity{} (\numCalSlopePlattDiabetesOneThreeZeroWeightedWbceLogisticRegressionParity) \\
+ & XGBoost    & \numCalECEDiabetesOneThreeZeroUnweightedBceXGBoostParity & \numCalBrierDiabetesOneThreeZeroUnweightedBceXGBoostParity & \numCalECEDiabetesOneThreeZeroWeightedWbceXGBoostParity & \numCalBrierDiabetesOneThreeZeroWeightedWbceXGBoostParity & \numCalECEPlattDiabetesOneThreeZeroWeightedWbceXGBoostParity & \numCalBrierPlattDiabetesOneThreeZeroWeightedWbceXGBoostParity{} (\numCalSlopePlattDiabetesOneThreeZeroWeightedWbceXGBoostParity) \\
+ & FedXGBoost & \numCalECEDiabetesOneThreeZeroUnweightedBceFedXGBoost & \numCalBrierDiabetesOneThreeZeroUnweightedBceFedXGBoost & \numCalECEDiabetesOneThreeZeroWeightedWbceFedXGBoost & \numCalBrierDiabetesOneThreeZeroWeightedWbceFedXGBoost & \numCalECEPlattDiabetesOneThreeZeroWeightedWbceFedXGBoost & \numCalBrierPlattDiabetesOneThreeZeroWeightedWbceFedXGBoost{} (\numCalSlopePlattDiabetesOneThreeZeroWeightedWbceFedXGBoost) \\
+\midrule
+\multirow{5}{*}{BRFSS}
+ & C-MLP      & \numCalECECdcDiabetesUnweightedBceCentralizedMLPParity & \numCalBrierCdcDiabetesUnweightedBceCentralizedMLPParity & \numCalECECdcDiabetesWeightedWbceCentralizedMLPParity & \numCalBrierCdcDiabetesWeightedWbceCentralizedMLPParity & \numCalECEPlattCdcDiabetesWeightedWbceCentralizedMLPParity & \numCalBrierPlattCdcDiabetesWeightedWbceCentralizedMLPParity{} (\numCalSlopePlattCdcDiabetesWeightedWbceCentralizedMLPParity) \\
+ & FedAvg     & \numCalECECdcDiabetesUnweightedBceFedAvg & \numCalBrierCdcDiabetesUnweightedBceFedAvg & \numCalECECdcDiabetesWeightedWbceFedAvg & \numCalBrierCdcDiabetesWeightedWbceFedAvg & \numCalECEPlattCdcDiabetesWeightedWbceFedAvg & \numCalBrierPlattCdcDiabetesWeightedWbceFedAvg{} (\numCalSlopePlattCdcDiabetesWeightedWbceFedAvg) \\
+ & LR         & \numCalECECdcDiabetesUnweightedBceLogisticRegressionParity & \numCalBrierCdcDiabetesUnweightedBceLogisticRegressionParity & \numCalECECdcDiabetesWeightedWbceLogisticRegressionParity & \numCalBrierCdcDiabetesWeightedWbceLogisticRegressionParity & \numCalECEPlattCdcDiabetesWeightedWbceLogisticRegressionParity & \numCalBrierPlattCdcDiabetesWeightedWbceLogisticRegressionParity{} (\numCalSlopePlattCdcDiabetesWeightedWbceLogisticRegressionParity) \\
+ & XGBoost    & \numCalECECdcDiabetesUnweightedBceXGBoostParity & \numCalBrierCdcDiabetesUnweightedBceXGBoostParity & \numCalECECdcDiabetesWeightedWbceXGBoostParity & \numCalBrierCdcDiabetesWeightedWbceXGBoostParity & \numCalECEPlattCdcDiabetesWeightedWbceXGBoostParity & \numCalBrierPlattCdcDiabetesWeightedWbceXGBoostParity{} (\numCalSlopePlattCdcDiabetesWeightedWbceXGBoostParity) \\
+ & FedXGBoost & \numCalECECdcDiabetesUnweightedBceFedXGBoost & \numCalBrierCdcDiabetesUnweightedBceFedXGBoost & \numCalECECdcDiabetesWeightedWbceFedXGBoost & \numCalBrierCdcDiabetesWeightedWbceFedXGBoost & \numCalECEPlattCdcDiabetesWeightedWbceFedXGBoost & \numCalBrierPlattCdcDiabetesWeightedWbceFedXGBoost{} (\numCalSlopePlattCdcDiabetesWeightedWbceFedXGBoost) \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\subsection{Site-Specific Collaboration, LOSO, and Scaling Sweeps}
+On natural four-site Heart, pooled evaluation shows a large gap for \texttt{FedAvg} over \texttt{LocalOnly-Weighted} (\numDeltaHeartFoursitePRAUCFedAvgVsLocalOnlyWeighted{} PR-AUC, \numDeltaHeartFoursiteMCCFedAvgVsLocalOnlyWeighted{} MCC, $p_{\mathrm{Holm}}<0.001$) because local models are evaluated on external hospitals. Scoring each model on its \emph{own} hospital's held-out test set (Fig.~\ref{fig:realism}a) reduces the average site-specific gain to \numSiteDeltaFedAvgLocalHeartFoursitePRAUC{} PR-AUC (\numSiteCIFedAvgLocalHeartFoursitePRAUC) and \numSiteDeltaFedAvgLocalHeartFoursiteMCC{} MCC (\numSiteCIFedAvgLocalHeartFoursiteMCC; inconclusive overall): larger balanced hospitals perform just as well locally (Cleveland \numHeartSitePRClevelandLocalOnly{} vs.\ \numHeartSitePRClevelandFedAvg{} PR-AUC; Hungarian \numHeartSitePRHungarianLocalOnly{} vs.\ \numHeartSitePRHungarianFedAvg{}), whereas in exploratory per-site splits ($n{=}20$--$32$ test patients/fold), smaller skewed sites gain more (VA \numHeartSiteMCCVaFedAvg{} vs.\ \numHeartSiteMCCVaLocalOnly{} MCC; Switzerland \numHeartSiteMCCSwitzerlandFedAvg{} vs.\ \numHeartSiteMCCSwitzerlandLocalOnly{} MCC). On the Dirichlet large cohorts, site-specific \texttt{FedAvg} minus \texttt{LocalOnly} stays within $\pm\numSiteLargeMaxAbsDelta$ ($P_{\mathrm{ROPE}} \ge \numSiteLargeMinPRope$).
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.73\textwidth]{figures/fig4_realism_sensitivity.pdf}
+\caption{(a) Site-specific held-out PR-AUC on four-site Heart: balanced sites match \texttt{FedAvg} locally, whereas VA gains markedly from collaboration. (b) Exploratory scaling/skew sweep ($J{=}15$): \texttt{C-MLP} $-$ \texttt{FedAvg} PR-AUC gap (95\% Nadeau--Bengio CI) against the $\pm 0.02$ margin.}
+\label{fig:realism}
+\end{figure*}
+
+In descriptive Heart LOSO ($4$ folds; site SDs \numLosoPRSDMin{}--\numLosoPRSDMax{} PR-AUC, \numLosoMCCSDMin{}--\numLosoMCCSDMax{} MCC), \texttt{FedAvg} (\numLosoPRFedAvg{}/\numLosoMCCFedAvg{}) and \texttt{FedProx} (\numLosoPRFedProx{}/\numLosoMCCFedProx{}) track centralized \texttt{RF} (\numLosoPRRandomForestParity{}/\numLosoMCCRandomForestParity{}), \texttt{LR} (\numLosoPRLogisticRegressionParity{}/\numLosoMCCLogisticRegressionParity{}), \texttt{XGB} (\numLosoPRXGBoostParity{}/\numLosoMCCXGBoostParity{}), \texttt{TabPFN-v2} (\numLosoPRTabPFNVTwoParity{}/\numLosoMCCTabPFNVTwoParity{}), and \texttt{C-MLP} (\numLosoPRCentralizedMLPParity{}/\numLosoMCCCentralizedMLPParity{}), with gaps over \texttt{LocalOnly-Weighted} (\numLosoPRLocalOnlyWeighted{}/\numLosoMCCLocalOnlyWeighted{}) within site-to-site variability. In sweeps ($J{=}15$, Fig.~\ref{fig:realism}b), BRFSS retains parity across $K{\in}\{5,10,20\}$, $50\%$ participation, and $\alpha{\in}\{0.5,1.0\}$ ($p_{\mathrm{TOST}} \le \numRealBrfssModMaxPTost$), turning inconclusive at $\alpha{=}0.1$ on PR-AUC (\numRealDeltaCdcDiabetesKFiveFOneZeroAZeroOnePRAUC{}, $p_{\mathrm{TOST}}{=}\numRealPTostCdcDiabetesKFiveFOneZeroAZeroOnePRAUC$) while MCC stays equivalent (\numRealDeltaCdcDiabetesKFiveFOneZeroAZeroOneMCC{}, $p_{\mathrm{TOST}}{=}\numRealPTostCdcDiabetesKFiveFOneZeroAZeroOneMCC$). On Diab130 at $\alpha{=}0.1$, equivalence is unestablished ($p_{\mathrm{TOST}}{=}\numRealPTostDiabetesOneThreeZeroKFiveFOneZeroAZeroOnePRAUC$) and the point estimate exceeds the margin (\numRealDeltaDiabetesOneThreeZeroKFiveFOneZeroAZeroOnePRAUC{} \numRealCIDiabetesOneThreeZeroKFiveFOneZeroAZeroOnePRAUC{} PR-AUC; \numRealDeltaDiabetesOneThreeZeroKFiveFOneZeroAZeroOneMCC{} MCC).
+
+
+
+\subsection{Pitfall Ablation Against the Clean-vs.-Clean Null Control}
+Fig.~\ref{fig:pitfall} and Table~\ref{tab:pitfalls} evaluate six leakage modes against \texttt{Clean-Null} on matched metrics, reporting both paired split-level bootstrap CIs and Nadeau--Bengio corrected CIs for across-model mean inflation.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.73\textwidth]{figures/fig1_pitfall_ablation.pdf}
+\caption{(a) Across-model mean $\Delta$MCC (95\% paired bootstrap CI) for Clean-Null and pitfalls P1--P6 across four cohorts. (b) P1 oracle-threshold optimism scales as a power law in minority-class test count $n_{\mathrm{pos}}$ across all four cohorts ($n_{\mathrm{pos}}^{\numPOneSlopePooledFourcohortsNpos}$, $R^2{=}\numPOneRTwoPooledFourcohortsNpos$).}
+\label{fig:pitfall}
+\end{figure*}
+
+\textbf{Clean-Null, preprocessing (P2, P3), and tuning leakage (P6).} Changing only the seed yields near-zero bias ($|\Delta| \le \numPitCleanNullMaxAbs$) yet flips top-1 MCC in \numPitFlipHeartFoursiteCleanNullMCC{} of Heart bootstraps ($\rho{=}\numPitRhoHeartFoursiteCleanNullMCC$) and \numPitFlipCdcDiabetesCleanNullMCC{}--\numPitFlipDiabetesOneThreeZeroCleanNullMCC{} on large cohorts, motivating a null baseline. Preprocessing leakage (P2, P3) stays within Clean-Null noise ($|\Delta| \le \numPitPrepMaxAbs$, $0/10$ Holm-sig.). Eval-split tuning (P6) adds small bias (\numPitPSixMCCMin{}--\numPitPSixMCCMax{} MCC; $1/10$ Holm-sig.\ on Diab130 PR-AUC; all NB CIs cross zero) yet raises top-1 MCC flips (Heart \numPitFlipHeartFoursitePitfallPSixTuneEvalMCC{}, Stroke \numPitFlipStrokePitfallPSixTuneEvalMCC{}, Diab130 \numPitFlipDiabetesOneThreeZeroPitfallPSixTuneEvalMCC{} vs.\ null \numPitFlipHeartFoursiteCleanNullMCC{}, \numPitFlipStrokeCleanNullMCC{}, \numPitFlipDiabetesOneThreeZeroCleanNullMCC{}) by altering selected hyperparameters.
+
+\textbf{Threshold optimism (P1), round selection (P4), and repeat patients (P5).} Test-fold thresholding (P1) leaves PR-AUC untouched while inflating MCC by \numPitMeanHeartFoursitePitfallPOneThrTestMCC{} on Heart ($n_{\mathrm{test}}{\approx}147$), \numPitMeanStrokePitfallPOneThrTestMCC{} on Stroke ($817$), \numPitMeanDiabetesOneThreeZeroPitfallPOneThrTestMCC{} on Diabetes 130-US ($11{,}199$), and \numPitMeanCdcDiabetesPitfallPOneThrTestMCC{} on BRFSS ($40{,}589$); only $0$--$2/10$ individual models pass Holm correction per dataset, though every across-model Nadeau--Bengio CI stays strictly positive. Subsampling the two large cohorts yields log-log slopes of \numPOneSlopeDiabetesOneThreeZero{} (\numPOneSlopeCIDiabetesOneThreeZero, $R^2{=}\numPOneRTwoDiabetesOneThreeZero$) on Diabetes 130-US and \numPOneSlopeCdcDiabetes{} (\numPOneSlopeCICdcDiabetes, $R^2{=}\numPOneRTwoCdcDiabetes$) on BRFSS against $n_{\mathrm{test}}$. An approximate pooled fit vs.\ minority count $n_{\mathrm{pos}}$ ($n_{\mathrm{pos}}^{\numPOneSlopePooledFourcohortsNpos}$, \numPOneSlopeCIPooledFourcohortsNpos, $R^2{=}\numPOneRTwoPooledFourcohortsNpos$; 9/11 points are subsamples of two cohorts; Fig.~\ref{fig:pitfall}b) fits better than $n_{\mathrm{test}}$ ($R^2{=}\numPOneRTwoPooledFourcohortsNtest$), explaining Stroke's optimism ($n_{\mathrm{pos}}{\approx}40$), though full Heart (\numPitMeanHeartFoursitePitfallPOneThrTestMCC{} at $n_{\mathrm{pos}}{\approx}81$) sits above the curve ($\approx 0.035$ predicted). Test-round selection (P4) scrambles small-cohort PR-AUC rankings relative to Clean-Null (Heart $\rho$: \numPitRhoHeartFoursiteCleanNullPRAUC{} $\to$ \numPitRhoHeartFoursitePitfallPFourRoundTestPRAUC{}, flip \numPitFlipHeartFoursiteCleanNullPRAUC{} $\to$ \numPitFlipHeartFoursitePitfallPFourRoundTestPRAUC{}; Stroke $\rho$: \numPitRhoStrokeCleanNullPRAUC{} $\to$ \numPitRhoStrokePitfallPFourRoundTestPRAUC{}, flip \numPitFlipStrokeCleanNullPRAUC{} $\to$ \numPitFlipStrokePitfallPFourRoundTestPRAUC{}) because neural models receive 20--100 test peeks while classical models receive none.
+
+Finally, omitting patient deduplication on Diabetes 130-US (\textbf{P5}) creates \numPFivePatientOverlap{} train--test patient overlap and raises PR-AUC by $+0.049$--$0.055$ across all ten models ($10/10$ Holm-significant; \texttt{FedAvg} \numPFiveFedAvgDeltaPRAUC{}, \numPFiveFedAvgCIPRAUC{}) and MCC by $+0.020$--$0.034$ ($7/10$ Holm-significant). Since repeat encounters shift prevalence from \numPrevDiabetesOneThreeZero{} to $11.34\%$, a single-cohort paired check on the same $79{,}387$ multi-encounter eval records (excluding dev patients, vs.\ $\approx 79{,}474$ in naive P5) compared grouped (\numPFiveSameOverlapGrp{} overlap) vs.\ encounter-level splits (\numPFiveSameOverlapRec{}, higher than \numPFivePatientOverlap{} because dev patients are dropped wholesale, keeping eval encounters together). Fixing cohort mix removes nearly all inflation for centralized ($|\Delta\text{PR-AUC}| \le 0.002$) and neural FL (\texttt{FedAvg} \numPFiveSameDeltaFedAvgPRAUC{} \numPFiveSameCIFedAvgPRAUC{} PR-AUC, \numPFiveSameDeltaFedAvgMCC{} MCC; \numPFiveSameSigPRAUC/10 Holm-sig.), leaving only noisy \texttt{FedXGBoost} variance (\numPFiveSameDeltaFedXGBoostPRAUC{}, $p_{\mathrm{Holm}}{=}\numPFiveSamePHolmFedXGBoostPRAUC$). Thus, the apparent $+0.05$ PR-AUC jump in naive P5 comparisons is driven primarily by cohort prevalence shift rather than patient memorization.
+
+\begin{table}[!t]
+\centering
+\caption{Pitfall Ablation vs.\ Clean-Null (Mean $\Delta$ [NB 95\% CI], Spearman $\rho$, Top-1 Flip Rate, Holm-Sig./10).}
+\label{tab:pitfalls}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{llcccc}
+\toprule
+\textbf{Dataset (Met.)} & \textbf{Condition} & \textbf{Mean $\Delta$ [NB 95\% CI]} & \textbf{$\rho$} & \textbf{Flip} & \textbf{Sig} \\
+\midrule
+\multirow{4}{*}{Heart (MCC)}
+ & Clean-Null (seed) & \numPitMeanHeartFoursiteCleanNullMCC{} \numPitNBCIHeartFoursiteCleanNullMCC & \numPitRhoHeartFoursiteCleanNullMCC & \numPitFlipHeartFoursiteCleanNullMCC & \numPitSigHeartFoursiteCleanNullMCC \\
+ & P1: Test-Thr      & \numPitMeanHeartFoursitePitfallPOneThrTestMCC{} \numPitNBCIHeartFoursitePitfallPOneThrTestMCC & \numPitRhoHeartFoursitePitfallPOneThrTestMCC & \numPitFlipHeartFoursitePitfallPOneThrTestMCC & \numPitSigHeartFoursitePitfallPOneThrTestMCC \\
+ & P2: Global-Prep   & \numPitMeanHeartFoursitePitfallPTwoPrepAllMCC{} \numPitNBCIHeartFoursitePitfallPTwoPrepAllMCC & \numPitRhoHeartFoursitePitfallPTwoPrepAllMCC & \numPitFlipHeartFoursitePitfallPTwoPrepAllMCC & \numPitSigHeartFoursitePitfallPTwoPrepAllMCC \\
+ & P6: Eval-Tune     & \numPitMeanHeartFoursitePitfallPSixTuneEvalMCC{} \numPitNBCIHeartFoursitePitfallPSixTuneEvalMCC & \numPitRhoHeartFoursitePitfallPSixTuneEvalMCC & \numPitFlipHeartFoursitePitfallPSixTuneEvalMCC & \numPitSigHeartFoursitePitfallPSixTuneEvalMCC \\
+\midrule
+\multirow{2}{*}{Heart (PR)}
+ & Clean-Null (seed) & \numPitMeanHeartFoursiteCleanNullPRAUC{} \numPitNBCIHeartFoursiteCleanNullPRAUC & \numPitRhoHeartFoursiteCleanNullPRAUC & \numPitFlipHeartFoursiteCleanNullPRAUC & \numPitSigHeartFoursiteCleanNullPRAUC \\
+ & P4: Test-Round    & \numPitMeanHeartFoursitePitfallPFourRoundTestPRAUC{} \numPitNBCIHeartFoursitePitfallPFourRoundTestPRAUC & \numPitRhoHeartFoursitePitfallPFourRoundTestPRAUC & \numPitFlipHeartFoursitePitfallPFourRoundTestPRAUC & \numPitSigHeartFoursitePitfallPFourRoundTestPRAUC \\
+\midrule
+\multirow{3}{*}{Stroke (MCC/PR)}
+ & P1: Test-Thr (MCC)& \numPitMeanStrokePitfallPOneThrTestMCC{} \numPitNBCIStrokePitfallPOneThrTestMCC & \numPitRhoStrokePitfallPOneThrTestMCC & \numPitFlipStrokePitfallPOneThrTestMCC & \numPitSigStrokePitfallPOneThrTestMCC \\
+ & Clean-Null (PR)   & \numPitMeanStrokeCleanNullPRAUC{} \numPitNBCIStrokeCleanNullPRAUC & \numPitRhoStrokeCleanNullPRAUC & \numPitFlipStrokeCleanNullPRAUC & \numPitSigStrokeCleanNullPRAUC \\
+ & P4: Test-Round (PR)& \numPitMeanStrokePitfallPFourRoundTestPRAUC{} \numPitNBCIStrokePitfallPFourRoundTestPRAUC & \numPitRhoStrokePitfallPFourRoundTestPRAUC & \numPitFlipStrokePitfallPFourRoundTestPRAUC & \numPitSigStrokePitfallPFourRoundTestPRAUC \\
+\midrule
+\multirow{4}{*}{Diab130 (MCC)}
+ & Clean-Null (seed) & \numPitMeanDiabetesOneThreeZeroCleanNullMCC{} \numPitNBCIDiabetesOneThreeZeroCleanNullMCC & \numPitRhoDiabetesOneThreeZeroCleanNullMCC & \numPitFlipDiabetesOneThreeZeroCleanNullMCC & \numPitSigDiabetesOneThreeZeroCleanNullMCC \\
+ & P1: Test-Thr      & \numPitMeanDiabetesOneThreeZeroPitfallPOneThrTestMCC{} \numPitNBCIDiabetesOneThreeZeroPitfallPOneThrTestMCC & \numPitRhoDiabetesOneThreeZeroPitfallPOneThrTestMCC & \numPitFlipDiabetesOneThreeZeroPitfallPOneThrTestMCC & \numPitSigDiabetesOneThreeZeroPitfallPOneThrTestMCC \\
+ & P6: Eval-Tune     & \numPitMeanDiabetesOneThreeZeroPitfallPSixTuneEvalMCC{} \numPitNBCIDiabetesOneThreeZeroPitfallPSixTuneEvalMCC & \numPitRhoDiabetesOneThreeZeroPitfallPSixTuneEvalMCC & \numPitFlipDiabetesOneThreeZeroPitfallPSixTuneEvalMCC & \numPitSigDiabetesOneThreeZeroPitfallPSixTuneEvalMCC \\
+ & P5: Same-Cohort$^*$ & FedAvg \numPFiveSameDeltaFedAvgMCC{} \numPFiveSameCIFedAvgMCC & --- & --- & \numPFiveSameSigMCC \\
+\midrule
+\multirow{3}{*}{BRFSS (MCC)}
+ & Clean-Null (seed) & \numPitMeanCdcDiabetesCleanNullMCC{} \numPitNBCICdcDiabetesCleanNullMCC & \numPitRhoCdcDiabetesCleanNullMCC & \numPitFlipCdcDiabetesCleanNullMCC & \numPitSigCdcDiabetesCleanNullMCC \\
+ & P1: Test-Thr      & \numPitMeanCdcDiabetesPitfallPOneThrTestMCC{} \numPitNBCICdcDiabetesPitfallPOneThrTestMCC & \numPitRhoCdcDiabetesPitfallPOneThrTestMCC & \numPitFlipCdcDiabetesPitfallPOneThrTestMCC & \numPitSigCdcDiabetesPitfallPOneThrTestMCC \\
+ & P6: Eval-Tune     & \numPitMeanCdcDiabetesPitfallPSixTuneEvalMCC{} \numPitNBCICdcDiabetesPitfallPSixTuneEvalMCC & \numPitRhoCdcDiabetesPitfallPSixTuneEvalMCC & \numPitFlipCdcDiabetesPitfallPSixTuneEvalMCC & \numPitSigCdcDiabetesPitfallPSixTuneEvalMCC \\
+\bottomrule
+\multicolumn{6}{l}{\scriptsize $^*$Same-cohort paired P5 (\numPFiveSameOverlapRec{} vs.\ \numPFiveSameOverlapGrp{} overlap). Naive no-dedup shifts prevalence (PR-AUC \numPFiveFedAvgDeltaPRAUC).}
+\end{tabular}%
+}
+\end{table}
+
+\section{Discussion, Limitations, and Conclusion}
+\textbf{Practical guidance and limitations.} Based on these findings, clinical FL evaluations should: (1) report statistical power and Holm-adjusted TOST rather than treating $p \ge 0.05$ as parity; (2) match class weighting across compared models and apply validation-fitted Platt scaling before assessing calibration; (3) report both pooled and site-specific local-only scores; and (4) enforce patient-level splitting alongside validation-only checkpoint and threshold selection. Several limitations remain: six of our seven cohorts use simulated Dirichlet partitions, natural four-site Heart is small ($N{=}\numNHeartFoursite$), Diabetes 130-US has weak overall signal (PR-AUC $\approx 0.15$) where first-encounter deduplication changes cohort prevalence, and we studied a single MLP architecture without differential privacy or secure aggregation. None of these retrospective models is intended for clinical use.
+
+\textbf{Conclusion.} Under strict leakage control, record-disjoint tuning, and Holm-TOST, \texttt{FedAvg} cleanly matches parity centralized training within our fixed margins on CDC BRFSS (PR-AUC and MCC at $K{=}5, \alpha{=}0.5$) and Heart PR-AUC, including under matched losses. On Diab130, PR-AUC parity holds under matched \texttt{bce} and raw TOST but depends on multiplicity family under \texttt{wbce}; equivalence is unestablished at $\alpha{=}0.1$ and underpowered for small-cohort MCC. At moderate skew, drift optimizers add little over tuned \texttt{FedAvg}, making evaluation hygiene key to reliable clinical FL claims.
+
+\section*{Acknowledgment and Reproducibility}
+\ifblind
+Code, \texttt{ANALYSIS\_PLAN.md}, 66 tests, per-split CSVs, and \texttt{numbers.tex} are available in a public repository (link withheld for review). \else
+Code, \texttt{ANALYSIS\_PLAN.md}, 66 tests, per-split CSVs, and \texttt{numbers.tex} are archived at \url{https://github.com/er-wasihunageru/clinical-tabular-fl-benchmark} (Zenodo DOI: \url{https://doi.org/10.5281/zenodo.25192278}). We thank Marwadi University for compute support. \fi
+Portions of the code and manuscript text were drafted or edited with Google Gemini~\cite{google2026gemini}; the authors reviewed and verified all content and take full responsibility for it.
+
+\def\IEEEbibitemsep{0pt}
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}
