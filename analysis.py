@@ -34,9 +34,9 @@ plt.rcParams.update({
     "font.size": 8.5,
     "axes.titlesize": 9.0,
     "axes.labelsize": 8.5,
-    "xtick.labelsize": 7.5,
-    "ytick.labelsize": 7.5,
-    "legend.fontsize": 7.3,
+    "xtick.labelsize": 8.0,
+    "ytick.labelsize": 8.0,
+    "legend.fontsize": 7.8,
     "figure.dpi": 300,
 })
 
@@ -1063,7 +1063,7 @@ def build_figures(main_sum: pd.DataFrame, rank_df: pd.DataFrame, p1_sc_sum: pd.D
     build_pipeline_schematic(fig_dir)
 
     # Fig 1 (Paper Fig 3): (a) Pitfall MCC inflation + Clean-Null (no legend overlap); (b) P1 scaling vs minority count n_pos
-    fig, axes = plt.subplots(1, 2, figsize=(7.1, 2.35))
+    fig, axes = plt.subplots(1, 2, figsize=(7.1, 1.98))
     ax = axes[0]
     order_tags = ["clean_null", "pitfall_p1_thr_test", "pitfall_p2_prep_all",
                   "pitfall_p3_prep_trainval", "pitfall_p4_round_test", "pitfall_p_all_leaky", "pitfall_p6_tune_eval"]
@@ -1087,19 +1087,19 @@ def build_figures(main_sum: pd.DataFrame, rank_df: pd.DataFrame, p1_sc_sum: pd.D
         ax.bar(x + (i - 1.5) * w, ys, width=w, label=dlbl, color=col, alpha=0.88,
                yerr=[elo, ehi], capsize=1.5, error_kw=dict(lw=0.7))
     ax.axhline(0.0, color="black", lw=0.6)
-    ax.set_ylim(-0.008, 0.098)
+    ax.set_ylim(-0.008, 0.115)
     ax.set_xticks(x)
-    ax.set_xticklabels(short_lbls, rotation=24, ha="right")
+    ax.set_xticklabels(short_lbls, rotation=22, ha="right", fontsize=7.8)
     ax.set_ylabel(r"Mean $\Delta$MCC (vs. Clean)")
     ax.set_title("(a) Pitfall MCC Inflation vs. Clean-Null (95% Boot CI)")
-    ax.legend(frameon=False, ncol=2, loc="upper center", bbox_to_anchor=(0.5, 0.99),
-              fontsize=6.3, columnspacing=1.0, handletextpad=0.4)
+    ax.legend(frameon=False, ncol=2, loc="upper center", bbox_to_anchor=(0.5, 1.01),
+              fontsize=7.6, columnspacing=0.8, handletextpad=0.35)
     ax.grid(axis="y", ls=":", alpha=0.45)
 
     ax2 = axes[1]
     if p1_pts is not None and not p1_pts.empty:
-        for dk, dlbl, col, mk in [("diabetes_130", "Diabetes-130 (8.98%)", "#2ca02c", "o"),
-                                  ("cdc_diabetes", "CDC BRFSS (13.93%)", "#9467bd", "s")]:
+        for dk, dlbl, col, mk in [("diabetes_130", "Diab-130 (9.0%)", "#2ca02c", "o"),
+                                  ("cdc_diabetes", "BRFSS (13.9%)", "#9467bd", "s")]:
             s = p1_pts[p1_pts["Dataset"] == dk].sort_values("n_pos_mean")
             if not s.empty:
                 xv = s["n_pos_mean"].values
@@ -1107,8 +1107,8 @@ def build_figures(main_sum: pd.DataFrame, rank_df: pd.DataFrame, p1_sc_sum: pd.D
                 elo = np.maximum(0.0, yv - s["Boot_CI95_low"].values)
                 ehi = np.maximum(0.0, s["Boot_CI95_high"].values - yv)
                 ax2.errorbar(xv, yv, yerr=[elo, ehi], marker=mk, lw=1.3, ms=3.8, capsize=2, color=col, label=dlbl)
-        for dk, dlbl, col, mk in [("heart_4site", "Heart (4-Site, full)", "#1f77b4", "^"),
-                                  ("stroke", "Stroke (full, 4.87%)", "#d62728", "D")]:
+        for dk, dlbl, col, mk in [("heart_4site", "Heart (4-Site)", "#1f77b4", "^"),
+                                  ("stroke", "Stroke (4.9%)", "#d62728", "D")]:
             s = p1_pts[p1_pts["Dataset"] == dk]
             if not s.empty:
                 xv = s["n_pos_mean"].values
@@ -1155,7 +1155,7 @@ def build_figures(main_sum: pd.DataFrame, rank_df: pd.DataFrame, p1_sc_sum: pd.D
                         mc_sl = float(mrow["Slope"].iloc[0])
                         y_mc = np.exp(ic + (sl - mc_sl) * lx_bar) * (xgrid ** mc_sl)
                         ax2.plot(xgrid, y_mc, color="#555555", ls=":", lw=1.15, alpha=0.9,
-                                 label=rf"MC ref. slope ({mc_sl:.2f})")
+                                 label=rf"MC ref. ({mc_sl:.2f})")
         if os.path.exists(oos_csv):
             oos_df = pd.read_csv(oos_csv)
             prow = oos_df[oos_df["Dataset"] == "pima"]
@@ -1168,11 +1168,11 @@ def build_figures(main_sum: pd.DataFrame, rank_df: pd.DataFrame, p1_sc_sum: pd.D
                 ax2.errorbar([px], [py], yerr=[[elo], [ehi]], fmt="*", ms=7.6, color="#E67E22",
                              mec="black", mew=0.45, capsize=2.0, label="PIMA (OOS, 34.9%)", zorder=6)
         ax2.set_xscale("log")
-        ax2.set_ylim(0.0, 0.098)
+        ax2.set_ylim(0.0, 0.112)
         ax2.set_xlabel(r"Minority-Class Test Count $n_{\mathrm{pos}}$ (log scale)")
         ax2.set_ylabel(r"P1 Oracle $\Delta$MCC")
         ax2.set_title(r"(b) P1 Optimism vs. $n_{\mathrm{pos}}$ & OOS Check")
-        ax2.legend(frameon=False, loc="upper right", fontsize=5.6, labelspacing=0.25)
+        ax2.legend(frameon=False, loc="upper right", fontsize=7.4, labelspacing=0.15, handletextpad=0.35)
         ax2.grid(True, ls=":", alpha=0.45)
     fig.tight_layout()
     fig.savefig(os.path.join(fig_dir, "fig1_pitfall_ablation.pdf"), bbox_inches="tight")
@@ -1180,7 +1180,7 @@ def build_figures(main_sum: pd.DataFrame, rank_df: pd.DataFrame, p1_sc_sum: pd.D
     plt.close(fig)
 
     # Fig 2 (Paper Fig 1): Main Benchmark PR-AUC Forest Plot (4 primary datasets)
-    fig, axes = plt.subplots(1, 4, figsize=(7.1, 2.65), sharey=True)
+    fig, axes = plt.subplots(1, 4, figsize=(7.1, 2.34), sharey=True)
     m_order = [
         ("CentralizedMLP-Parity", "C-MLP (Parity)"), ("LogisticRegression-Parity", "LR (Parity)"),
         ("RandomForest-Parity", "RF (Parity)"), ("XGBoost-Parity", "XGB (Parity)"),
@@ -1202,19 +1202,21 @@ def build_figures(main_sum: pd.DataFrame, rank_df: pd.DataFrame, p1_sc_sum: pd.D
             hi = float(sub.loc[mk, "PR_AUC_ci95_high"])
             col = "#1f77b4" if "Parity" in mk else ("#d62728" if "LocalOnly" in mk else "#2ca02c")
             ax.errorbar(mu, yi, xerr=[[max(0, mu - lo)], [max(0, hi - mu)]], fmt="o", ms=3.5, lw=1.0, color=col, capsize=1.5)
-        ax.set_title(title, fontsize=8.2)
-        ax.set_xlabel("PR-AUC")
+        ax.set_title(title, fontsize=9.0)
+        ax.set_xlabel("PR-AUC", fontsize=8.5)
+        ax.xaxis.set_major_locator(plt.MaxNLocator(3))
+        ax.tick_params(axis="x", labelsize=7.8)
         ax.grid(axis="x", ls=":", alpha=0.45)
     axes[0].set_yticks(y_pos)
-    axes[0].set_yticklabels([lbl for _, lbl in m_order], fontsize=7.0)
-    fig.tight_layout()
+    axes[0].set_yticklabels([lbl for _, lbl in m_order], fontsize=8.0)
+    fig.tight_layout(w_pad=0.95)
     fig.savefig(os.path.join(fig_dir, "fig2_main_benchmark_prauc.pdf"), bbox_inches="tight")
     fig.savefig(os.path.join(fig_dir, "fig2_main_benchmark_prauc.png"), bbox_inches="tight")
     plt.close(fig)
 
     # Fig 3 (Repository): Unconfounded Calibration Arms (including SCAFFOLD per N1)
     if not cal_sum.empty:
-        fig, axes = plt.subplots(2, 1, figsize=(3.48, 2.30), sharex=True, sharey=True)
+        fig, axes = plt.subplots(2, 1, figsize=(3.48, 1.92), sharex=True, sharey=True)
         cal_models = [("CentralizedMLP-Parity", "C-MLP"), ("FedAvg", "FedAvg"), ("FedProx", "FedProx"),
                       ("SCAFFOLD", "SCAFF"), ("LogisticRegression-Parity", "LR"),
                       ("XGBoost-Parity", "XGB"), ("FedXGBoost", "FedXGB")]
@@ -1227,26 +1229,26 @@ def build_figures(main_sum: pd.DataFrame, rank_df: pd.DataFrame, p1_sc_sum: pd.D
             y_br = [float(sub_b.loc[m, "ECE_mean"]) if m in sub_b.index else 0.0 for m, _ in cal_models]
             y_wp = [float(sub_w.loc[m, "ECE_Cal_mean"]) if m in sub_w.index else 0.0 for m, _ in cal_models]
             ax.bar(xm - bw, y_wr, width=bw, label="Weighted (Raw)", color="#d62728", alpha=0.88)
-            ax.bar(xm, y_br, width=bw, label="Unweighted (Raw)", color="#1f77b4", alpha=0.88)
-            ax.bar(xm + bw, y_wp, width=bw, label="Weighted + Platt", color="#2ca02c", alpha=0.88)
+            ax.bar(xm, y_br, width=bw, label="Unweighted", color="#1f77b4", alpha=0.88)
+            ax.bar(xm + bw, y_wp, width=bw, label="Weighted+Platt", color="#2ca02c", alpha=0.88)
             ax.set_ylim(0.0, 0.44)
             ax.set_yticks([0.0, 0.2, 0.4])
-            ax.tick_params(axis="y", labelsize=7.0)
-            ax.set_ylabel("ECE", fontsize=7.5)
-            ax.set_title(title, fontsize=7.6, pad=2.5)
+            ax.tick_params(axis="y", labelsize=8.0)
+            ax.set_ylabel("ECE", fontsize=8.5)
+            ax.set_title(title, fontsize=8.6, pad=2.5)
             ax.grid(axis="y", ls=":", alpha=0.45)
         axes[1].set_xticks(xm)
-        axes[1].set_xticklabels([lbl for _, lbl in cal_models], fontsize=6.8)
+        axes[1].set_xticklabels([lbl for _, lbl in cal_models], fontsize=7.6, rotation=16, ha="right")
         handles_c, labels_c = axes[0].get_legend_handles_labels()
         fig.legend(handles_c, labels_c, frameon=False, ncol=3, loc="upper center",
-                   bbox_to_anchor=(0.52, 1.03), fontsize=6.6, columnspacing=0.85, handletextpad=0.35)
-        fig.tight_layout(rect=[0, 0, 1, 0.92], h_pad=0.45)
+                   bbox_to_anchor=(0.50, 1.04), fontsize=7.4, columnspacing=0.60, handlelength=1.2, handletextpad=0.30)
+        fig.tight_layout(rect=[0, 0, 1, 0.90], h_pad=0.40)
         fig.savefig(os.path.join(fig_dir, "fig3_calibration_reliability.pdf"), bbox_inches="tight")
         fig.savefig(os.path.join(fig_dir, "fig3_calibration_reliability.png"), bbox_inches="tight")
         plt.close(fig)
 
-    # Fig 4 (Paper Fig 2): (a) 4-site Heart site-specific; (b) Scaling & skew sweep WITH NB 95% CIs & clean labels
-    fig, axes = plt.subplots(1, 2, figsize=(7.1, 2.35))
+    # Fig 4 (Paper Fig 3): (a) 4-site Heart site-specific; (b) Scaling & skew sweep WITH NB 95% CIs & clean labels
+    fig, axes = plt.subplots(1, 2, figsize=(7.1, 1.92))
     ax = axes[0]
     if not heart_per_site.empty:
         sites = ["cleveland", "hungarian", "switzerland", "va"]
@@ -1261,11 +1263,11 @@ def build_figures(main_sum: pd.DataFrame, rank_df: pd.DataFrame, p1_sc_sum: pd.D
                    if s in sub.index else 0.0 for s in sites]
             ax.bar(xs + (j - 1) * bw, ys, width=bw, yerr=err, capsize=1.5, label=lbl, color=col, alpha=0.88)
         ax.set_xticks(xs)
-        ax.set_xticklabels(["Cleveland\n(n=48)", "Hungarian\n(n=47)", "Switzerland\n(n=20)", "VA\n(n=32)"], fontsize=6.8)
+        ax.set_xticklabels(["Cleveland\n(n=48)", "Hungarian\n(n=47)", "Switzerland\n(n=20)", "VA\n(n=32)"], fontsize=7.8)
         ax.set_ylim(0.55, 1.02)
         ax.set_ylabel("Site-Specific Test PR-AUC")
         ax.set_title("(a) Natural 4-Site Heart: Site-Specific Test")
-        ax.legend(frameon=False, loc="lower right", fontsize=6.5)
+        ax.legend(frameon=False, loc="lower right", fontsize=7.8)
         ax.grid(axis="y", ls=":", alpha=0.45)
 
     ax2 = axes[1]
@@ -1299,10 +1301,10 @@ def build_figures(main_sum: pd.DataFrame, rank_df: pd.DataFrame, p1_sc_sum: pd.D
     ax2.axhline(0.02, color="#d62728", ls="--", lw=1.0, label=r"Margin $\Delta_{\mathrm{PR}}=0.02$")
     ax2.axhline(0.0, color="black", lw=0.5)
     ax2.set_xticks(xsw)
-    ax2.set_xticklabels(sw_clean, fontsize=6.6)
-    ax2.set_ylabel(r"PR-AUC Gap (C-MLP $-$ FedAvg)")
+    ax2.set_xticklabels(sw_clean, fontsize=7.6)
+    ax2.set_ylabel(r"$\Delta$PR-AUC (C-MLP $-$ FedAvg)", fontsize=8.0)
     ax2.set_title(r"(b) Scaling & Skew Gap (95% NB CI)")
-    ax2.legend(frameon=False, loc="upper left", fontsize=6.2)
+    ax2.legend(frameon=False, loc="upper left", fontsize=7.6)
     ax2.grid(True, ls=":", alpha=0.45)
 
     fig.tight_layout()
