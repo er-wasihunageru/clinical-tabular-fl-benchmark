@@ -27,6 +27,8 @@
 \setlength{\abovecaptionskip}{1.5pt}
 
 \input{numbers}
+\newif\ifblind
+\blindtrue % Set \blindfalse for camera-ready build
 
 \renewcommand{\arraystretch}{0.88}
 \usepackage{enumitem}
@@ -37,10 +39,14 @@
 
 \title{Leakage-Controlled Evaluation of Federated Learning for Clinical Tabular Prediction}
 
-
+\ifblind
 \author{\IEEEauthorblockN{Anonymous Authors}
 \IEEEauthorblockA{Double-Blind Review}}
-
+\else
+\author{\IEEEauthorblockN{Wasihun Ageru*, Yeabsira Dereje*, Tarannum Bloch}
+\IEEEauthorblockA{*Department of CSE (AI, ML and DS), Marwadi University, Rajkot, India\\
+er.wasihunageru@gmail.com, er.yeabsiradereje@gmail.com, taru.eng@gmail.com}}
+\fi
 
 \maketitle
 
@@ -273,7 +279,8 @@ Fig.~\ref{fig:pitfall} and Table~\ref{tab:pitfalls} evaluate P1--P6 against \tex
 
 \section*{Acknowledgment and Reproducibility}
 
-Code, \texttt{ANALYSIS\_PLAN.md}, 68 tests, per-split CSVs, and \texttt{numbers.tex} are available  in a public repository (link withheld for review).  
+Code, \texttt{ANALYSIS\_PLAN.md}, 68 tests, per-split CSVs, and \texttt{numbers.tex} are available \ifblind in a public repository (link withheld for review). \else at \url{https://github.com/er-wasihunageru/clinical-tabular-fl-benchmark} (archived at Zenodo DOI: \texttt{10.5281/zenodo.25323042}).\fi 
+
 Portions of code, audit review, and text were drafted or edited with Google Gemini~\cite{google2026gemini} and Anthropic Claude~\cite{anthropic2026claude}; the authors verified all content and take full responsibility.
 
 \def\IEEEbibitemsep{0pt}
