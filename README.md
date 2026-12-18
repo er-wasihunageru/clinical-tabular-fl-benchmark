@@ -1,5 +1,5 @@
 # Leakage-Controlled Evaluation of Federated Learning for Clinical Tabular Prediction
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25192276.svg)](https://doi.org/10.5281/zenodo.25192276)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25192276.svg)](https://doi.org/10.5281/zenodo.25366876)
 
 Reproducibility bundle for our IJCNN 2027 paper evaluating nine federated learning algorithms against tuned centralized neural, tree-based, linear, foundation-model (`TabPFN-v2`), and local-only baselines across seven clinical tabular cohorts ($N = 400$ to $253{,}680$).
 
