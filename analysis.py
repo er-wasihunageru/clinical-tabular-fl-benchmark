@@ -1625,6 +1625,27 @@ def export_numbers_and_macros(ds_df: pd.DataFrame, main_sum: pd.DataFrame, stats
         p5s = pd.read_csv(p5_same_path)
         put("numPFiveSameOverlapRec", f"{100.0 * float(p5s['OverlapRecord'].iloc[0]):.1f}\\%")
         put("numPFiveSameOverlapGrp", f"{100.0 * float(p5s['OverlapGrouped'].iloc[0]):.1f}\\%")
+        _man_dir = os.path.join(os.path.dirname(csv_dir), "manifests")
+        _m_grp_p = os.path.join(_man_dir, "p5_same_grouped_diabetes_130.json")
+        _m_rec_p = os.path.join(_man_dir, "p5_same_record_diabetes_130.json")
+        if os.path.exists(_m_grp_p):
+            with open(_m_grp_p, "r", encoding="utf-8") as _fh:
+                _m_grp = json.load(_fh)
+            if os.path.exists(_m_rec_p):
+                with open(_m_rec_p, "r", encoding="utf-8") as _fh:
+                    _m_rec = json.load(_fh)
+                assert int(_m_grp["cohort_n"]) == int(_m_rec["cohort_n"]), "P5 manifest cohort_n mismatch"
+                assert abs(float(_m_grp["cohort_pos_rate"]) - float(_m_rec["cohort_pos_rate"])) < 1e-12, "P5 manifest pos_rate mismatch"
+            _cn = int(_m_grp["cohort_n"])
+            _cp = float(_m_grp["cohort_pos_rate"])
+            _cu = int(_m_grp["cohort_unique_patients"])
+            put("numPFiveSameCohortN", f"{_cn:,}".replace(",", "{,}"))
+            put("numPFiveSameCohortPrev", f"{100.0 * _cp:.2f}\\%")
+            put("numPFiveSameUniquePatients", f"{_cu:,}".replace(",", "{,}"))
+            p5s["CohortN"] = _cn
+            p5s["CohortUniquePatients"] = _cu
+            p5s["CohortPosRate"] = _cp
+            p5s.to_csv(p5_same_path, index=False)
         for met in ("ROC_AUC", "PR_AUC", "MCC"):
             mk = _tex_safe_key(met)
             sub_m = p5s[p5s["Metric"] == met]

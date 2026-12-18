@@ -47,3 +47,4 @@ Open each entry on its official publisher, proceedings, UCI, or Kaggle page and 
 * `kim1990cuberoot` ? Kim & Pollard, *Ann. Stat.*, vol. 18, no. 1, pp. 191?219 (1990), DOI `10.1214/aos/1176347498` (verified via Project Euclid).
 * `anthropic2026claude` ? Anthropic, *Claude (large language model)*, https://claude.ai (2026; accessed Dec. 2026).
 * *Note (v3.1.0):* Removed 5 non-essential pre-2023 background/library citations (`rieke2020future`, `dayan2021federated`, `paszke2019pytorch`, `pedregosa2011sklearn`, `breiman2001rf`); remaining 38 citations are 100% verified.
+* *Note (v3.1.1):* Restored `breiman2001rf` (L. Breiman, *Random forests*, Machine Learning 45(1):5?32, 2001) for the named Random Forest baseline and dropped the off-domain biomedical-NLP citation (`peng2024npj`); 38/38 citations remain verified.
